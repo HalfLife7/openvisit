@@ -4,15 +4,14 @@ Multi-tenant healthcare scheduling SaaS (Rails 8, PostgreSQL, Hotwire).
 **Patient data isolation is the core requirement of this codebase.** Speed is never
 worth a shortcut through the isolation, encryption, auth, or audit layers.
 
-## Required reading — before ANY work
+## Project docs — read what the task needs, not everything
 
-Read these, in this order, before writing or changing any code:
+There will be files in the docs folder outlining certain phases of the
+project. Work is driven by a document specified + step as directed by the
+developer.
 
-1. `docs/phase-0-implementation-guide.md` — the step-by-step build instructions.
-   Its "Instructions for the AI assistant" section is binding and applies to you.
-2. `docs/phase-0-build-order.md` — why the steps are in this order.
-3. `docs/scheduling-saas-plan.md` — full product/architecture plan (reference;
-   consult when a decision's rationale matters).
+If the developer starts a session without naming a step, ask which step —
+don't guess or read ahead.
 
 If anything in this file conflicts with the implementation guide, the
 implementation guide wins. If the codebase's current state conflicts with the
