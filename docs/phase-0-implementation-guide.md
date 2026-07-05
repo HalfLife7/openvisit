@@ -91,9 +91,33 @@ Push to GitHub; confirm the workflow runs green.
 
 ### 2.1 Infrastructure (developer)
 
-1. DigitalOcean droplet: **Toronto (TOR1)**, Ubuntu LTS, 1–2 GB to start. Add your SSH key.
+1. DigitalOcean droplet: **Toronto (TOR1)**, Ubuntu LTS, **1–2 GB RAM** to start. Add your SSH key.
+   - Prefer 2 GB — 1 GB gets tight once Postgres and overlapping old/new containers (mid-deploy) are both resident.
+   - Regular/shared CPU is fine; not CPU-bound at this phase.
+   - Enable the free **Improved Metrics and monitoring** add-on — memory/CPU graphs + alerting, negligible overhead.
+   - Optional startup script, OS-level only (never Docker/Rails — Kamal owns that), e.g. a swapfile:
+     ```bash
+     #!/bin/bash
+     fallocate -l 1G /swapfile
+     chmod 600 /swapfile
+     mkswap /swapfile
+     swapon /swapfile
+     echo '/swapfile none swap sw 0 0' >> /etc/fstab
+     ```
+     Runs once on first boot only.
+   - To check memory during a deploy: `watch -n 2 free -h` (the `available` column) or `docker stats` in one pane while `bin/kamal deploy` runs in another; `dmesg -T | grep -i "killed process"` reveals a past OOM kill.
 2. DNS for `openvisit.ca`: `A` records for `@`, `app`, and a wildcard `*` → droplet IP.
+   - Delete the registrar's default ALIAS record on `@` (parking page) — it conflicts with the new `A` record.
+   - Verify from your local machine, not the droplet:
+     ```bash
+     dig +short openvisit.ca
+     dig +short app.openvisit.ca
+     dig +short random.openvisit.ca   # tests the wildcard
+     ```
 3. A container registry (GitHub Container Registry `ghcr.io` is simplest).
+   - GitHub PAT (classic) with `write:packages` scope. GHCR creates `ghcr.io/<username>/openvisit` automatically on first push, private by default — no manual setup.
+   - `deploy.yml`/`.kamal/secrets` only reference the env var name; the actual `KAMAL_REGISTRY_PASSWORD` must be exported wherever `bin/kamal deploy` runs. Uncomment `KAMAL_REGISTRY_PASSWORD=$KAMAL_REGISTRY_PASSWORD` in `.kamal/secrets` (shipped commented out).
+   - **This project deploys from the Mac, not the dev container** — avoids mounting the Docker socket (root-equivalent host access) and SSH-agent forwarding. Means the Mac needs its own Ruby/Bundler matching `.ruby-version`: macOS's system Ruby is too old, so install a version manager (mise) + the pinned Ruby, plus `brew install libyaml` (needed for the `psych` gem).
 
 ### 2.2 Minimal landing page
 
