@@ -2,7 +2,7 @@
 service: openvisit
 
 # Name of the container image (use your-user/app-name on external registries).
-image: openvisit
+image: HalfLife7/openvisit
 
 # Deploy to these servers.
 servers:
@@ -27,7 +27,10 @@ servers:
 # Where you keep your container images.
 registry:
   # Alternatives: hub.docker.com / registry.digitalocean.com / ghcr.io / ...
-  server: localhost:5555
+  server: ghcr.io
+  username: HalfLife7
+  password:
+    - KAMAL_REGISTRY_PASSWORD
 
   # Needed for authenticated registries.
   # username: your-user
