@@ -74,3 +74,6 @@ yarn-debug.log*
 # macOS
 .DS_Store
 
+# JetBrains IDEs
+.idea/
+
