@@ -96,13 +96,28 @@ jobs:
         with:
           bundler-cache: true
 
-      - name: Run tests
+      # Schema DDL runs as the owner; tests connect as the runtime role —
+      # otherwise RLS is silently not exercised and the suite proves nothing.
+      - name: Prepare test database (owner role)
         env:
           RAILS_ENV: test
           DATABASE_URL: postgres://postgres:postgres@localhost:5432
+        run: bin/rails db:test:prepare
+
+      - name: Create runtime role
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: bin/setup_db_roles openvisit_test
+
+      - name: Run tests (runtime role)
+        env:
+          RAILS_ENV: test
+          DATABASE_URL: postgres://openvisit_runtime:devpassword@localhost:5432
           # RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
           # REDIS_URL: redis://localhost:6379/0
-        run: bin/rails db:test:prepare test
+        run: bin/rails test
 
   system-test:
     runs-on: ubuntu-latest
@@ -135,13 +150,26 @@ jobs:
         with:
           bundler-cache: true
 
-      - name: Run System Tests
+      - name: Prepare test database (owner role)
         env:
           RAILS_ENV: test
           DATABASE_URL: postgres://postgres:postgres@localhost:5432
+        run: bin/rails db:test:prepare
+
+      - name: Create runtime role
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: bin/setup_db_roles openvisit_test
+
+      - name: Run System Tests (runtime role)
+        env:
+          RAILS_ENV: test
+          DATABASE_URL: postgres://openvisit_runtime:devpassword@localhost:5432
           # RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
           # REDIS_URL: redis://localhost:6379/0
-        run: bin/rails db:test:prepare test:system
+        run: bin/rails test:system
 
       - name: Keep screenshots from failed system tests
         uses: actions/upload-artifact@v4
