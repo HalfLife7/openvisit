@@ -1,0 +1,9 @@
+# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
+
+clinic_a:
+  name: Clinic A
+  subdomain: clinic-a
+
+clinic_b:
+  name: Clinic B
+  subdomain: clinic-b
