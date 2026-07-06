@@ -59,6 +59,8 @@ Write tests that *attack* the isolation before anything is built on top. Everyth
 - A **background job** that doesn't set tenant context fails loudly.
 - At the full request level: `clinic-a.openvisit.ca` can never render Tenant B's data.
 
+**Test data note:** this step adopts `factory_bot_rails` for tenant-owned test records — factories write through the real application path (validations, `acts_as_tenant`, RLS as the runtime role), so building test data exercises the very layers under test, whereas fixtures bulk-insert raw SQL and bypass them. One discipline: factories never default a tenant silently. Details in the implementation guide §6.0.
+
 **Why tests before features:** isolation bugs don't announce themselves — the app works fine *while leaking*. This suite converts "I believe isolation works" into "isolation is continuously proven on every commit," and it's the safety net that makes later AI-assisted velocity safe: generated code that subtly breaks scoping is caught by CI, not by a clinic.
 
 ## Step 7 — Staff authentication: sessions, TOTP, recovery codes

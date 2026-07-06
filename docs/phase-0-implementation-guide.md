@@ -395,7 +395,20 @@ Notes: `set_config(name, value, is_local: true)` is the parameterizable form of 
 
 ## Step 6 — The boundary-crossing test suite
 
-This suite is Phase 0's deliverable. Create `test/isolation/` (or `spec/isolation/`) and implement **all** of the following. Fixtures/setup: two tenants, one `Note` each.
+This suite is Phase 0's deliverable. Create `test/isolation/` (or `spec/isolation/`) and implement **all** of the following.
+
+### 6.0 Test data via FactoryBot (adopted at this step)
+
+Add `factory_bot_rails` to the `:development, :test` Gemfile group and include `FactoryBot::Syntax::Methods` in `test_helper.rb`. From this step on, **tenant-owned test records are built with factories, not fixtures**, for two reasons:
+
+- Factories write through the real application path — validations, `acts_as_tenant` callbacks, and RLS as the runtime role — so creating test data itself exercises the layers this suite proves. Fixtures bulk-insert with raw SQL and bypass all of it.
+- Each test states its own data (`create(:note, tenant: clinic_a)`) instead of leaning on a shared YAML pool.
+
+**Factory discipline (load-bearing):** a tenant-owned factory must **never invent a tenant silently**. `create(:note)` without an explicit `tenant:` (or an ambient `ActsAsTenant.current_tenant`) must raise, not conjure its own `Tenant` — a factory that silently defaults the tenant is the test-suite equivalent of an unscoped query. Keep factories flat: no association chains that create records for other tenants as a side effect.
+
+The two existing `Tenant` fixtures (`clinic_a`, `clinic_b`) stay — tenants are the isolation boundary itself, not data crossing it, and the fixtures mirror the dev seeds. Deliberately *wrong* rows (e.g. planting tenant-B data to prove reads are blocked) are written with explicit raw SQL in the test, never via a factory default.
+
+Setup for the suite: the two tenant fixtures, one factory-built `Note` each.
 
 ```ruby
 # Conceptual checklist — implement each as a real test:
