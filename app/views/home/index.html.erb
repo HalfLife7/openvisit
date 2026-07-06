@@ -1,1 +1,5 @@
-<p>openvisit is live.</p>
+<% if @current_tenant %>
+  <h1><%= @current_tenant.name %></h1>
+<% else %>
+  <p>openvisit is live.</p>
+<% end %>

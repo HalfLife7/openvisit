@@ -3,6 +3,9 @@ require "active_support/core_ext/integer/time"
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
 
+  # lvh.me resolves to 127.0.0.1, giving per-tenant subdomains (clinic-a.lvh.me:3000) in dev.
+  config.hosts << ".lvh.me"
+
   # Make code changes take effect immediately without server restart.
   config.enable_reloading = true
 
