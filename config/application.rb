@@ -16,6 +16,10 @@ module Openvisit
     # Common ones are `templates`, `generators`, or `middleware`, for example.
     config.autoload_lib(ignore: %w[assets tasks])
 
+    # RLS policies (Step 5) are raw SQL that schema.rb cannot represent —
+    # schema.rb would silently rebuild databases WITHOUT row-level security.
+    config.active_record.schema_format = :sql
+
     # Configuration for the application, engines, and railties goes here.
     #
     # These settings can be overridden in specific environments using the files
