@@ -38,6 +38,8 @@ CREATE TABLE public.notes (
     updated_at timestamp(6) with time zone NOT NULL
 );
 
+ALTER TABLE ONLY public.notes FORCE ROW LEVEL SECURITY;
+
 
 --
 -- Name: notes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -168,12 +170,26 @@ ALTER TABLE ONLY public.notes
 
 
 --
+-- Name: notes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: notes tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.notes USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
+
+
+--
 -- PostgreSQL database dump complete
 --
 
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260706120000'),
 ('20260706041005'),
 ('20260706035134'),
 ('20260706031943');
