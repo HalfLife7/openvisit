@@ -10,9 +10,17 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_07_06_031943) do
+ActiveRecord::Schema[8.1].define(version: 2026_07_06_035134) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "notes", force: :cascade do |t|
+    t.string "content"
+    t.datetime "created_at", null: false
+    t.bigint "tenant_id", null: false
+    t.datetime "updated_at", null: false
+    t.index ["tenant_id"], name: "index_notes_on_tenant_id"
+  end
 
   create_table "tenants", force: :cascade do |t|
     t.datetime "created_at", null: false
@@ -21,4 +29,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_07_06_031943) do
     t.datetime "updated_at", null: false
     t.index ["subdomain"], name: "index_tenants_on_subdomain", unique: true
   end
+
+  add_foreign_key "notes", "tenants"
 end

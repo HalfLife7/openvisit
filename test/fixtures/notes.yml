@@ -1,0 +1,2 @@
+# No Note fixtures on purpose: tenant-owned test data is created explicitly
+# per test (FactoryBot from Step 6) so no record ever gets a tenant silently.
