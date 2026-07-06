@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Run migrations as the DATABASE OWNER role, not the runtime role.
+#
+# The app connects as openvisit_runtime (no DDL rights — see
+# bin/setup_db_roles); DDL runs as the owner. This wrapper is the one
+# memorable command for that split.
+#
+# Override the owner connection with OWNER_DATABASE_URL when needed
+# (CI, droplet); the default matches the dev container.
+set -euo pipefail
+
+export DATABASE_URL="${OWNER_DATABASE_URL:-postgres://postgres:postgres@${DB_HOST:-localhost}:5432/openvisit_development}"
+exec bin/rails db:migrate "$@"

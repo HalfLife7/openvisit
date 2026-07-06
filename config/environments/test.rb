@@ -50,4 +50,10 @@ Rails.application.configure do
 
   # Raise error when a before_action's only/except options reference missing actions.
   config.action_controller.raise_on_missing_callback_actions = true
+
+  # Tests connect as openvisit_runtime (RLS is not exercised otherwise), and
+  # this post-fixture check rewrites pg_catalog — superuser only. Nothing is
+  # lost: a non-superuser cannot disable referential integrity, so foreign
+  # keys are enforced DURING fixture insert instead of re-checked after.
+  config.active_record.verify_foreign_keys_for_fixtures = false
 end

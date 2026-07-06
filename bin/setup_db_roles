@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Create the runtime role and grant it DML on the given database(s).
+#
+# RLS does not apply to the table owner (unless FORCEd) and never to
+# superusers, so the app must connect as a role that is neither: no DDL,
+# no BYPASSRLS, not the owner. Migrations keep running as the owner role
+# (see bin/migrate).
+#
+# Usage:
+#   bin/setup_db_roles <database> [<database>...]
+#
+# Runs psql as a superuser — point it at the server with the usual
+# PGHOST/PGPORT/PGUSER/PGPASSWORD env vars. RUNTIME_DB_PASSWORD sets the
+# runtime role's password (default: devpassword, dev/test only).
+#
+# Idempotent — safe to re-run. Re-run it against openvisit_test after any
+# `db:test:prepare` (the purge drops the database, which drops the grants);
+# bin/prepare_test does both in one command.
+set -euo pipefail
+
+if [ "$#" -lt 1 ]; then
+  echo "Usage: bin/setup_db_roles <database> [<database>...]" >&2
+  exit 1
+fi
+
+RUNTIME_ROLE="openvisit_runtime"
+RUNTIME_DB_PASSWORD="${RUNTIME_DB_PASSWORD:-devpassword}"
+
+# Roles are cluster-wide: create once, without IF NOT EXISTS (not supported).
+psql -v ON_ERROR_STOP=1 --quiet <<SQL
+DO \$\$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${RUNTIME_ROLE}') THEN
+    CREATE ROLE ${RUNTIME_ROLE} LOGIN PASSWORD '${RUNTIME_DB_PASSWORD}'
+      NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+  ELSE
+    ALTER ROLE ${RUNTIME_ROLE} WITH LOGIN PASSWORD '${RUNTIME_DB_PASSWORD}'
+      NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+  END IF;
+END
+\$\$;
+SQL
+
+# Grants are per-database.
+for db in "$@"; do
+  psql -v ON_ERROR_STOP=1 --quiet --dbname "$db" <<SQL
+GRANT CONNECT ON DATABASE "$db" TO ${RUNTIME_ROLE};
+GRANT USAGE ON SCHEMA public TO ${RUNTIME_ROLE};
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${RUNTIME_ROLE};
+-- UPDATE on sequences = setval(), needed by fixture loading
+-- (reset_pk_sequence!); it grants nothing on table data.
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${RUNTIME_ROLE};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${RUNTIME_ROLE};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${RUNTIME_ROLE};
+SQL
+  echo "granted ${RUNTIME_ROLE} DML on ${db}"
+done

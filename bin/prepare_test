@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Rebuild the test database and restore the runtime role's grants.
+#
+# db:test:prepare purges (drops + recreates) openvisit_test, which drops
+# the per-database grants for openvisit_runtime — so recreate them right
+# after, or every test run fails with "permission denied". Schema DDL runs
+# as the owner role, tests then connect as the runtime role (database.yml).
+set -euo pipefail
+
+OWNER_DATABASE_URL="${OWNER_DATABASE_URL:-postgres://postgres:postgres@${DB_HOST:-localhost}:5432/openvisit_test}"
+
+DATABASE_URL="$OWNER_DATABASE_URL" RAILS_ENV=test bin/rails db:test:prepare
+PGHOST="${DB_HOST:-localhost}" PGUSER=postgres PGPASSWORD="${PGPASSWORD:-postgres}" bin/setup_db_roles openvisit_test

@@ -21,8 +21,11 @@ default: &default
   max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
   <% if ENV["DB_HOST"] %>
   host: <%= ENV["DB_HOST"] %>
-  username: postgres
-  password: postgres
+  # Runtime role: no DDL, no BYPASSRLS, not the table owner — so RLS applies.
+  # Migrations run as the owner role via bin/migrate; roles come from
+  # bin/setup_db_roles. (Production sets its own credentials explicitly.)
+  username: openvisit_runtime
+  password: devpassword
   <% end %>
 
 
