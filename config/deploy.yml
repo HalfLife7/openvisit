@@ -2,7 +2,8 @@
 service: openvisit
 
 # Name of the container image (use your-user/app-name on external registries).
-image: HalfLife7/openvisit
+# Must be lowercase (Docker requirement), even though the GitHub username is HalfLife7.
+image: halflife7/openvisit
 
 # Deploy to these servers.
 servers:
