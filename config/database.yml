@@ -94,8 +94,8 @@ production:
   primary: &primary_production
     <<: *default
     database: openvisit_production
-    username: openvisit
-    password: <%= ENV["OPENVISIT_DATABASE_PASSWORD"] %>
+    username: postgres
+    password: <%= ENV["POSTGRES_PASSWORD"] %>
   cache:
     <<: *primary_production
     database: openvisit_production_cache
