@@ -7,11 +7,15 @@
 # to NULL via NULLIF, which matches no rows (fail-closed), same as unset.
 module TenantRlsHelpers
   # RLS layer only: SET LOCAL app.current_tenant for the duration of the block.
+  # Restores the PREVIOUS setting (not always '') so nesting works — e.g. a
+  # lazy let() that runs its own as_tenant inside another as_tenant block.
+  # '' maps to NULL via the policy's NULLIF and matches no rows (fail-closed).
   def with_rls_tenant(tenant)
+    previous = current_rls_setting || ""
     set_rls_setting(tenant.id.to_s)
     yield
   ensure
-    set_rls_setting("")
+    set_rls_setting(previous)
   end
 
   # Both isolation layers together, exactly as the request cycle and

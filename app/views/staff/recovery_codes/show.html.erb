@@ -1,0 +1,20 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Recovery codes</h1>
+
+<% if @fresh_codes %>
+  <p><strong>Store these somewhere safe now — they are shown only once.</strong>
+  Each code signs you in exactly once if you lose your authenticator.</p>
+  <ul id="recovery-codes">
+    <% @fresh_codes.each do |code| %>
+      <li><code><%= code %></code></li>
+    <% end %>
+  </ul>
+<% else %>
+  <p>You have <span id="codes-left"><%= @codes_left %></span> unused recovery codes.
+  Codes are shown only when generated.</p>
+<% end %>
+
+<%= button_to "Regenerate codes (invalidates the old set)", recovery_codes_path, method: :post %>
+<p><%= link_to "Back to dashboard", staff_root_path %></p>

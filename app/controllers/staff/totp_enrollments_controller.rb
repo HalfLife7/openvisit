@@ -24,7 +24,10 @@ module Staff
         Current.user.create_totp_credential!(secret:)
         Current.user.update!(otp_required: true)
         session.delete(:pending_totp_secret)
-        redirect_to staff_root_path, notice: "Two-factor authentication is on."
+        # Plaintext codes ride the flash (encrypted cookie) through exactly
+        # one redirect to the show-once page; only digests are persisted.
+        flash[:recovery_codes] = RecoveryCode.generate_set_for(Current.user)
+        redirect_to recovery_codes_path, notice: "Two-factor authentication is on."
       else
         redirect_to new_totp_enrollment_path, alert: "That code didn't match. Try again."
       end

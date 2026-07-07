@@ -16,9 +16,13 @@ module Staff
       user = pending_user
       return redirect_to new_session_path, alert: "Please sign in first." unless user
 
-      if with_tenant(user.tenant) { second_factor_valid?(user, params[:otp_code]) }
+      outcome = with_tenant(user.tenant) { verify_second_factor(user, params[:otp_code]) }
+      if outcome
         session.delete(:pending_user_id)
         start_new_session_for user
+        if outcome[:codes_left] && outcome[:codes_left] <= RecoveryCode::LOW_CODES_THRESHOLD
+          flash[:alert] = "Only #{outcome[:codes_left]} recovery codes left — regenerate them soon."
+        end
         redirect_to after_authentication_url
       else
         redirect_to new_totp_challenge_path, alert: "That code didn't work. Try again."
@@ -33,8 +37,14 @@ module Staff
       ActsAsTenant.without_tenant { User.find_by(id: session[:pending_user_id]) }
     end
 
-    def second_factor_valid?(user, code)
-      user.totp_credential.present? && user.totp_credential.verify(code)
+    # A recovery code is accepted as the second factor (guide 7.3).
+    # Returns a truthy outcome hash on success, nil on failure.
+    def verify_second_factor(user, code)
+      if user.totp_credential&.verify(code)
+        {}
+      elsif RecoveryCode.redeem(user, code)
+        { codes_left: user.recovery_codes.unused.count }
+      end
     end
   end
 end

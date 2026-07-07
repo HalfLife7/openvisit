@@ -48,11 +48,21 @@ RSpec.describe "Staff authentication", type: :request do
       expect(secret).to be_present
 
       post "/totp_enrollment", params: { otp_code: ROTP::TOTP.new(secret).now }
-      expect(response).to redirect_to("http://app.openvisit.ca/")
+      expect(response).to redirect_to("http://app.openvisit.ca/recovery_codes")
 
       user = as_tenant(clinic_a) { User.includes(:totp_credential).find_by!(email_address: "staff@clinic-a.test") }
       expect(user.otp_required).to be(true)
       expect(user.totp_credential.secret).to eq(secret)
+
+      # Recovery codes are generated at enrollment and shown exactly once.
+      follow_redirect!
+      codes = Nokogiri::HTML(response.body).css("#recovery-codes li").map(&:text)
+      expect(codes.length).to eq(10)
+      expect(as_tenant(clinic_a) { user.recovery_codes.unused.count }).to eq(10)
+
+      get "/recovery_codes"
+      expect(response.body).not_to include(codes.first),
+        "a reload must never show the plaintext codes again"
     end
 
     it "does not enroll on a wrong code" do
@@ -113,6 +123,64 @@ RSpec.describe "Staff authentication", type: :request do
 
       get "/"
       expect(response.headers["Location"]).to end_with("/session/new")
+    end
+  end
+
+  describe "recovery codes as the second factor" do
+    let!(:user) do
+      as_tenant(clinic_a) do
+        create(:user, :with_totp, email_address: "staff@clinic-a.test", password: "pw-123456789")
+      end
+    end
+    let!(:codes) { as_tenant(clinic_a) { RecoveryCode.generate_set_for(user) } }
+
+    it "accepts an unused recovery code exactly once" do
+      sign_in "staff@clinic-a.test", "pw-123456789"
+      post "/totp_challenge", params: { otp_code: codes.first }
+      expect(response).to redirect_to("http://app.openvisit.ca/")
+
+      delete "/session"
+
+      # The same code again: refused, still unauthenticated.
+      sign_in "staff@clinic-a.test", "pw-123456789"
+      post "/totp_challenge", params: { otp_code: codes.first }
+      expect(response.headers["Location"]).to end_with("/totp_challenge/new")
+
+      get "/"
+      expect(response.headers["Location"]).to end_with("/session/new"),
+        "a spent recovery code must not grant access"
+    end
+
+    it "warns when 3 or fewer codes remain" do
+      as_tenant(clinic_a) { user.recovery_codes.unused.order(:id).limit(7).each { |c| c.update!(used_at: Time.current) } }
+
+      sign_in "staff@clinic-a.test", "pw-123456789"
+      post "/totp_challenge", params: { otp_code: codes.last }
+      follow_redirect!
+      expect(response.body).to include("recovery codes left")
+    end
+
+    it "regeneration invalidates the old set" do
+      sign_in "staff@clinic-a.test", "pw-123456789"
+      post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(as_tenant(clinic_a) { user.totp_credential.secret }).now }
+
+      post "/recovery_codes"
+      expect(response).to redirect_to("http://app.openvisit.ca/recovery_codes")
+      follow_redirect!
+      new_codes = Nokogiri::HTML(response.body).css("#recovery-codes li").map(&:text)
+      expect(new_codes.length).to eq(10)
+      expect(new_codes).not_to include(codes.first)
+
+      delete "/session"
+
+      # An old code no longer works…
+      sign_in "staff@clinic-a.test", "pw-123456789"
+      post "/totp_challenge", params: { otp_code: codes.first }
+      expect(response.headers["Location"]).to end_with("/totp_challenge/new")
+
+      # …but a code from the new set does.
+      post "/totp_challenge", params: { otp_code: new_codes.first }
+      expect(response).to redirect_to("http://app.openvisit.ca/")
     end
   end
 end

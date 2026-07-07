@@ -8,6 +8,7 @@ Rails.application.routes.draw do
       resources :passwords, param: :token, only: %i[ new create edit update ]
       resource :totp_challenge, only: %i[ new create ]
       resource :totp_enrollment, only: %i[ new create ]
+      resource :recovery_codes, only: %i[ show create ]
       root "dashboard#show", as: :staff_root
     end
   end
