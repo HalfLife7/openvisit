@@ -498,6 +498,16 @@ bundle add rotp
 
 **Done when:** a staff user can log in with password + TOTP; a recovery code works exactly once; unauthenticated users can't reach any `app.` page; system tests cover the happy path and a wrong-code path.
 
+### Step 7 decisions (recorded 2026-07-07)
+
+Implementing 7.1 as written hit a contradiction: `users` scoped "via the Step 5 helper" installs a **fail-closed** RLS policy, but staff log in on the flat `app.` surface where the tenant is only known *after* the user row is read — under that policy, the login lookup sees zero rows and nobody can ever sign in. Resolution (developer decision, "Option 3 hybrid"):
+
+- **`users` is the single sanctioned RLS exemption.** It keeps `tenant_id`, `acts_as_tenant` + `require_tenant` (every pre-tenant auth lookup is an explicit `ActsAsTenant.without_tenant` site), and per-tenant email uniqueness — but no RLS policy, because authentication is inherently a pre-tenant operation (login by email, password-reset by token, later OAuth by uid). The generalized meta-spec in `spec/isolation/database_environment_spec.rb` carries the exemption list; adding to it must be a deliberate, reviewed decision.
+- **Second-factor secrets never live on `users`.** `otp_secret` moved into `totp_credentials` and recovery-code digests into `recovery_codes`, both created via `add_tenant_scoping` (full fail-closed RLS). Both are only ever read after the tenant is known — enrollment is authenticated, and the TOTP challenge already knows the pending user's tenant from the password step. What the exemption concedes to a compromised app layer is emails + bcrypt digests, not usable MFA secrets.
+- **`sessions` is global** (unguessable id from a signed cookie; the session's user resolves the tenant for the request).
+- **Admin 2FA-reset is deferred to Step 8**: it must write an audit record, and the audit table arrives there. Enrollment/regeneration flows exist; the admin path does not yet.
+- `otp_secret` is plaintext until Step 8's `KeySource` seam (the circle-back 7.2 already sanctioned).
+
 ---
 
 ## Step 8 — Audit + encryption skeletons

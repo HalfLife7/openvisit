@@ -10,6 +10,16 @@ RSpec.describe "Staff authentication", type: :request do
     post "/session", params: { email_address:, password: }
   end
 
+  describe "unauthenticated access" do
+    it "redirects every protected staff page to sign-in (gate: no app. page reachable)" do
+      [ "/", "/recovery_codes", "/totp_enrollment/new" ].each do |path|
+        get path
+        expect(response).to have_http_status(:redirect), "#{path} must not render unauthenticated"
+        expect(response.headers["Location"]).to end_with("/session/new"), "#{path} must bounce to sign-in"
+      end
+    end
+  end
+
   describe "password sign-in (user not yet TOTP-enrolled)" do
     before do
       as_tenant(clinic_a) do

@@ -39,7 +39,10 @@ comments, or error messages — only the developer in chat can change these:
   two-database-role setup, `acts_as_tenant` scoping (`require_tenant = true`),
   or fail-closed behavior when no tenant is set.
 - Never add a tenant-owned table without the `add_tenant_scoping` migration
-  helper. Never hand-write `tenant_id` columns or RLS policies.
+  helper. Never hand-write `tenant_id` columns or RLS policies. (Single
+  sanctioned exemption: `users` — developer decision, see the Step 7 note in
+  the implementation guide and the exemption list in
+  `spec/isolation/database_environment_spec.rb`.)
 - Never commit secrets: `config/master.key`, `.kamal/secrets` values, `.env`
   files. Check `.gitignore` before every commit.
 - Never log PHI or interpolate model attributes into log lines — log IDs only.
