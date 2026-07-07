@@ -49,6 +49,8 @@ group :development, :test do
   # bulk-insert raw SQL and bypass all of it. Adopted in Phase 0 Step 6.
   gem "factory_bot_rails"
 
+  gem "rspec-rails"
+
   # Audits gems for known security defects (use config/bundler-audit.yml to ignore issues)
   gem "bundler-audit", require: false
 
