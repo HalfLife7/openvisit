@@ -111,13 +111,13 @@ jobs:
           PGPASSWORD: postgres
         run: bin/setup_db_roles openvisit_test
 
-      - name: Run tests (runtime role)
+      - name: Run specs (runtime role)
         env:
           RAILS_ENV: test
           DATABASE_URL: postgres://openvisit_runtime:devpassword@localhost:5432
           # RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
           # REDIS_URL: redis://localhost:6379/0
-        run: bin/rails test
+        run: bin/rspec --exclude-pattern "spec/system/**/*_spec.rb"
 
   system-test:
     runs-on: ubuntu-latest
@@ -163,13 +163,13 @@ jobs:
           PGPASSWORD: postgres
         run: bin/setup_db_roles openvisit_test
 
-      - name: Run System Tests (runtime role)
+      - name: Run system specs (runtime role)
         env:
           RAILS_ENV: test
           DATABASE_URL: postgres://openvisit_runtime:devpassword@localhost:5432
           # RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
           # REDIS_URL: redis://localhost:6379/0
-        run: bin/rails test:system
+        run: bin/rspec spec/system
 
       - name: Keep screenshots from failed system tests
         uses: actions/upload-artifact@v4
