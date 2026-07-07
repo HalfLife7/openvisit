@@ -1,0 +1,17 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+
+<h1>Set up two-factor authentication</h1>
+<p>Two-factor authentication is required for all staff. Scan this QR code
+with your authenticator app, then confirm with the 6-digit code it shows.</p>
+
+<div style="max-width: 240px">
+  <%# RQRCode emits geometry-only SVG built from our own provisioning URI. %>
+  <%= raw @qr_svg %>
+</div>
+
+<p>Can't scan? Enter this key manually: <code><%= @secret %></code></p>
+
+<%= form_with url: totp_enrollment_path do |form| %>
+  <%= form.text_field :otp_code, required: true, autofocus: true, autocomplete: "one-time-code", inputmode: "numeric", placeholder: "123456" %><br>
+  <%= form.submit "Confirm" %>
+<% end %>

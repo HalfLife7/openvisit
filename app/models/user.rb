@@ -10,6 +10,7 @@ class User < ApplicationRecord
 
   has_secure_password
   has_many :sessions, dependent: :destroy
+  has_one :totp_credential, dependent: :destroy
 
   enum :role, %w[admin practitioner reception].index_by(&:itself)
 

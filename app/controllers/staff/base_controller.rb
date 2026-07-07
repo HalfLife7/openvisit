@@ -8,9 +8,17 @@ module Staff
     include Authentication
 
     before_action :set_tenant_from_current_user
+    before_action :require_totp_enrollment
     around_action :with_tenant_transaction
 
     private
+
+    # Enforced TOTP for all staff (guide 7.2): a signed-in user who has not
+    # finished enrollment can reach nothing but the enrollment flow.
+    def require_totp_enrollment
+      return unless Current.user
+      redirect_to new_totp_enrollment_path unless Current.user.otp_required?
+    end
 
     def set_tenant_from_current_user
       # users is ORM-scoped but deliberately un-RLS'd (Step 7 decision);

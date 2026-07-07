@@ -1,6 +1,8 @@
 module Staff
   class SessionsController < BaseController
     allow_unauthenticated_access only: %i[ new create ]
+    # Signing out must work for a signed-in-but-unenrolled user.
+    skip_before_action :require_totp_enrollment
     rate_limit to: 10, within: 3.minutes, only: :create, with: -> { redirect_to new_session_path, alert: "Try again later." }
 
     def new
@@ -16,7 +18,18 @@ module Staff
         User.authenticate_by(params.permit(:email_address, :password))
       end
 
-      if user
+      if user&.otp_required?
+        # Two-step login (guide 7.2): the password alone never authenticates
+        # an enrolled user. Park the id in the (reset) session — pending,
+        # NOT authenticated — and demand the second factor.
+        return_to = session[:return_to_after_authenticating]
+        reset_session
+        session[:return_to_after_authenticating] = return_to
+        session[:pending_user_id] = user.id
+        redirect_to new_totp_challenge_path
+      elsif user
+        # Not yet enrolled: sign in, but require_totp_enrollment corrals
+        # every staff page into enrollment until TOTP is confirmed.
         start_new_session_for user
         redirect_to after_authentication_url
       else

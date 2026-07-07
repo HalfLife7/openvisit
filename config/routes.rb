@@ -6,6 +6,8 @@ Rails.application.routes.draw do
     scope module: :staff do
       resource :session, only: %i[ new create destroy ]
       resources :passwords, param: :token, only: %i[ new create edit update ]
+      resource :totp_challenge, only: %i[ new create ]
+      resource :totp_enrollment, only: %i[ new create ]
       root "dashboard#show", as: :staff_root
     end
   end

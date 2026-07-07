@@ -1,0 +1,9 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+
+<h1>Enter your authentication code</h1>
+<p>Open your authenticator app and enter the 6-digit code.</p>
+
+<%= form_with url: totp_challenge_path do |form| %>
+  <%= form.text_field :otp_code, required: true, autofocus: true, autocomplete: "one-time-code", inputmode: "numeric", placeholder: "123456" %><br>
+  <%= form.submit "Verify" %>
+<% end %>

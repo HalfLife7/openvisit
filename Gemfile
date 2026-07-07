@@ -73,3 +73,6 @@ group :test do
 end
 
 gem "acts_as_tenant", "~> 1.0"
+
+gem "rotp", "~> 6.3"
+gem "rqrcode", "~> 3.2"

@@ -135,6 +135,41 @@ ALTER SEQUENCE public.tenants_id_seq OWNED BY public.tenants.id;
 
 
 --
+-- Name: totp_credentials; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.totp_credentials (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    secret character varying NOT NULL,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    tenant_id bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.totp_credentials FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: totp_credentials_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.totp_credentials_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: totp_credentials_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.totp_credentials_id_seq OWNED BY public.totp_credentials.id;
+
+
+--
 -- Name: users; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -191,6 +226,13 @@ ALTER TABLE ONLY public.tenants ALTER COLUMN id SET DEFAULT nextval('public.tena
 
 
 --
+-- Name: totp_credentials id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.totp_credentials ALTER COLUMN id SET DEFAULT nextval('public.totp_credentials_id_seq'::regclass);
+
+
+--
 -- Name: users id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -238,6 +280,14 @@ ALTER TABLE ONLY public.tenants
 
 
 --
+-- Name: totp_credentials totp_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.totp_credentials
+    ADD CONSTRAINT totp_credentials_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -267,6 +317,20 @@ CREATE UNIQUE INDEX index_tenants_on_subdomain ON public.tenants USING btree (su
 
 
 --
+-- Name: index_totp_credentials_on_tenant_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_totp_credentials_on_tenant_id ON public.totp_credentials USING btree (tenant_id);
+
+
+--
+-- Name: index_totp_credentials_on_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_totp_credentials_on_user_id ON public.totp_credentials USING btree (user_id);
+
+
+--
 -- Name: index_users_on_tenant_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -286,6 +350,22 @@ CREATE UNIQUE INDEX index_users_on_tenant_id_and_email_address ON public.users U
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT fk_rails_135c8f54b2 FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: totp_credentials fk_rails_5cda686716; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.totp_credentials
+    ADD CONSTRAINT fk_rails_5cda686716 FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: totp_credentials fk_rails_74c7ff650f; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.totp_credentials
+    ADD CONSTRAINT fk_rails_74c7ff650f FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
 --
@@ -318,12 +398,26 @@ CREATE POLICY tenant_isolation ON public.notes USING ((tenant_id = (NULLIF(curre
 
 
 --
+-- Name: totp_credentials tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.totp_credentials USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
+
+
+--
+-- Name: totp_credentials; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
+
+--
 -- PostgreSQL database dump complete
 --
 
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260707050000'),
 ('20260707043330'),
 ('20260707043329'),
 ('20260706120000'),
