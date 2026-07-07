@@ -446,6 +446,30 @@ Add the suite to CI. From this point, **these tests are load-bearing: they are n
 
 ---
 
+## Step 6.5 — Switch the suite to RSpec (added 2026-07-07)
+
+> Completed immediately after Step 6, while the suite was 29 tests — the cheapest it would ever be. This section records what was done and why, so the decision isn't re-litigated later.
+
+### Why
+
+1. **Developer familiarity.** The isolation suite is the artifact this codebase's safety rests on; it should be in the dialect the developer thinks and reviews in. This guide always permitted either framework (`test/isolation/` *or* `spec/isolation/`).
+2. **Shared examples fit the roadmap.** Every future tenant-owned table (`patients`, `appointments`, …) should run the same boundary checklist. RSpec's `it_behaves_like "a tenant-isolated table"` makes that a three-line addition per model — build that shared example when the *second* tenant-owned table arrives.
+3. **It dissolved a known hazard.** Minitest's `parallelize` would, past 50 tests, fork workers that each create `openvisit_test-N` databases as the connecting user — the runtime role, which is deliberately `NOCREATEDB`. RSpec doesn't auto-parallelize. If the suite ever gets slow, adopt `parallel_tests`, whose databases are provisioned by explicit rake tasks — run those as the owner and re-grant, extending the `bin/prepare_test` pattern. Never solve it by giving the runtime role DDL.
+
+### What changed
+
+- `rspec-rails` in the `:development, :test` group; suite lives under `spec/` (`bin/rspec` to run it).
+- All 30 Minitest tests ported 1:1 — same assertions, same helpers, same runtime-role requirement. (Count became 29: the scaffold home-controller test is subsumed by request specs asserting `GET /` on apex, staff, and tenant hosts.)
+- Factories, the two Tenant fixtures (`config.global_fixtures = :all`), and `TenantRlsHelpers` moved under `spec/`; the §6.0 factory discipline is unchanged.
+- CI: the test job runs `bin/rspec --exclude-pattern "spec/system/**/*_spec.rb"`; the system-test job runs `bin/rspec spec/system` (empty until Step 7's system specs). DB preparation and role setup are untouched — DDL as owner, specs as `openvisit_runtime`.
+- Note: Rails' default `.gitignore` ignores `.rspec` (personal-preferences file). That's fine because every spec requires `rails_helper` explicitly; don't rely on `.rspec` for anything load-bearing.
+
+### Done when (met 2026-07-07)
+
+Ported suite green locally and in CI as the runtime role, **and** the Step 6 breakage drills re-run against the RSpec suite with identical detection: `NO FORCE` → exactly the pg_class meta-spec fails; `DISABLE RLS` → exactly the RLS-dependent specs fail; `DROP POLICY` → default-deny blocks even test-data setup. A port that had silently stopped exercising RLS would have shown up here — that's why the drills are part of the gate, not optional.
+
+---
+
 ## Step 7 — Staff auth: sessions, TOTP, recovery codes
 
 ### 7.1 Base authentication
