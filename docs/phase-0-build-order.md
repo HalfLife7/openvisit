@@ -69,6 +69,8 @@ Rails 8's built-in authentication generator provides the session/password base; 
 
 **Why auth *after* tenancy (against the common instinct):** users belong to tenants, and a login must establish *which tenant this session acts within* — so tenant plumbing must already exist for auth to attach to. Auth-first means rebuilding its tenant-awareness later.
 
+**As built (2026-07-07) — one deliberate deviation:** `users` is the single sanctioned exemption from Step 5's fail-closed RLS, because login on the flat `app.` surface is inherently pre-tenant — the tenant is only known *after* the user row is read, so a fail-closed policy on `users` would make sign-in impossible. The trade ("Option 3 hybrid"): `users` keeps app-layer tenant scoping only, while the actual second-factor secrets (TOTP secret, recovery-code digests) live in separate fully-RLS'd tables that are only ever read after the tenant is known. The isolation meta-spec enforces RLS on every other tenant-owned table and carries the one-entry exemption list. Details and rationale: implementation guide, "Step 7 decisions."
+
 ## Step 8 — Audit-logging and encryption skeletons (thin, but real)
 
 An append-only audit table behind a clean interface (`Audit.record(actor, action, subject)`) wired into a couple of real touchpoints (login; later, patient-record views), and ActiveRecord Encryption configured **behind the small key-provider abstraction** (plan §5), proven on one dummy encrypted + deterministic field.
