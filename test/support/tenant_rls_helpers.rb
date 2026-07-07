@@ -1,0 +1,45 @@
+# Helpers for driving the RLS tenant setting from tests.
+#
+# Tests run inside a wrapping transaction (transactional fixtures), so
+# set_config(..., is_local: true) — the parameterized SET LOCAL — lives for
+# the REST OF THE TEST, not just a block. Every helper that sets the tenant
+# therefore resets it to '' afterwards; the tenant_isolation policy maps ''
+# to NULL via NULLIF, which matches no rows (fail-closed), same as unset.
+module TenantRlsHelpers
+  # RLS layer only: SET LOCAL app.current_tenant for the duration of the block.
+  def with_rls_tenant(tenant)
+    set_rls_setting(tenant.id.to_s)
+    yield
+  ensure
+    set_rls_setting("")
+  end
+
+  # Both isolation layers together, exactly as the request cycle and
+  # TenantScopedJob set them: acts_as_tenant (ORM) + RLS setting.
+  def as_tenant(tenant, &block)
+    with_rls_tenant(tenant) do
+      ActsAsTenant.with_tenant(tenant, &block)
+    end
+  end
+
+  # The one sanctioned way to plant tenant-owned test data: through the
+  # factory, under both layers, as the runtime role — creating data itself
+  # exercises what this suite proves.
+  def create_note!(tenant, content:)
+    as_tenant(tenant) { create(:note, content:) }
+  end
+
+  def current_rls_setting
+    ActiveRecord::Base.connection.select_value(
+      "SELECT current_setting('app.current_tenant', true)"
+    )
+  end
+
+  private
+
+  def set_rls_setting(value)
+    ActiveRecord::Base.connection.exec_query(
+      "SELECT set_config('app.current_tenant', $1, true)", "SQL", [ value ]
+    )
+  end
+end

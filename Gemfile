@@ -44,6 +44,11 @@ group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem
   gem "debug", platforms: %i[ mri windows ], require: "debug/prelude"
 
+  # Tenant-owned test data goes through the real application path
+  # (validations, acts_as_tenant, RLS as the runtime role) — fixtures
+  # bulk-insert raw SQL and bypass all of it. Adopted in Phase 0 Step 6.
+  gem "factory_bot_rails"
+
   # Audits gems for known security defects (use config/bundler-audit.yml to ignore issues)
   gem "bundler-audit", require: false
 
