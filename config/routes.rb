@@ -1,6 +1,14 @@
 Rails.application.routes.draw do
-  get "home/index"
-  # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
+  # Staff surface — the flat app. subdomain (plan §4 Option C). Matched on
+  # the FIRST subdomain label (not request.subdomain, which joins them all)
+  # so multi-level test hosts like app.lvh.me behave like app.openvisit.ca.
+  constraints ->(req) { req.subdomains.first == "app" } do
+    scope module: :staff do
+      resource :session, only: %i[ new create destroy ]
+      resources :passwords, param: :token, only: %i[ new create edit update ]
+      root "dashboard#show", as: :staff_root
+    end
+  end
 
   # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.
   # Can be used by load balancers and uptime monitors to verify that the app is live.
@@ -10,6 +18,6 @@ Rails.application.routes.draw do
   # get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
   # get "service-worker" => "rails/pwa#service_worker", as: :pwa_service_worker
 
-  # Defines the root path route ("/")
+  # Public tenant surface root (clinic subdomains + apex landing).
   root "home#index"
 end

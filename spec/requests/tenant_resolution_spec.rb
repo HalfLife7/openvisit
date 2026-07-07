@@ -38,7 +38,11 @@ RSpec.describe "Tenant resolution by subdomain", type: :request do
   it "treats the app subdomain as the staff surface, not a tenant" do
     host! "app.openvisit.ca"
     get "/"
-    expect(response).to have_http_status(:ok)
+    # Not a tenant lookup (that would 404) — since Step 7 the staff surface
+    # sends unauthenticated visitors to sign-in.
+    expect(response).to have_http_status(:redirect)
+    expect(response.headers["Location"]).to end_with("/session/new")
+    follow_redirect!
     expect(response.body).not_to include(tenants(:clinic_a).name)
   end
 

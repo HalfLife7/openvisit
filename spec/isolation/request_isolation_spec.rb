@@ -41,14 +41,22 @@ RSpec.describe "Request-level isolation", type: :request do
     expect(response.body).not_to include("bravo-request-secret")
   end
 
-  it "leaks no tenant data on surfaces without a tenant" do
-    [ "openvisit.ca", "app.openvisit.ca" ].each do |apex_or_staff|
-      host! apex_or_staff
-      get "/"
-      expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include("alpha-request-secret")
-      expect(response.body).not_to include("bravo-request-secret")
-    end
+  it "leaks no tenant data on the apex" do
+    host! "openvisit.ca"
+    get "/"
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("alpha-request-secret")
+    expect(response.body).not_to include("bravo-request-secret")
+  end
+
+  it "redirects the staff surface to sign-in with no tenant data (Step 7)" do
+    host! "app.openvisit.ca"
+    get "/"
+    expect(response).to have_http_status(:redirect)
+    expect(response.headers["Location"]).to end_with("/session/new")
+    follow_redirect!
+    expect(response.body).not_to include("alpha-request-secret")
+    expect(response.body).not_to include("bravo-request-secret")
   end
 
   def note_contents
