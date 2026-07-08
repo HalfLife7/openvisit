@@ -21,11 +21,27 @@ guide, **stop and report the conflict — do not improvise.**
 
 - **One step per session.** Implement exactly the step the developer names —
   never "continue" past it, never combine steps, never start the next one.
+- **One branch + one PR per step** (adopted 2026-07-07; Steps 1–7 predate
+  this and were committed to main directly).
+  - Branch from up-to-date `main` before the first change:
+    `step-N-short-slug` (e.g. `step-8-audit-encryption`).
+  - **Never commit or push directly to `main`.**
+  - Push the branch and open a PR early (draft is fine) so CI runs while the
+    step is in progress. Title: `Phase 0 Step N — <step name>`. Body: what
+    the step delivers, decisions/deviations made, and the "Done when" gate
+    with how each item was verified.
+  - **Never merge the PR.** The developer reviews and merges. A step's
+    session ends with: gate verified, CI green on the PR, PR ready for
+    review, summary posted in chat.
+  - Use `gh` from inside the dev container for PR operations (it is not
+    installed on the Mac). If `gh` is unauthenticated, push the branch and
+    give the developer the PR-creation URL instead.
 - **A step is not done until its "Done when" gate passes.** Run the verification
   commands literally and show their output. Self-assessment is not verification.
 - **Run the full test suite after every change.** Never proceed on a red suite.
-- **Commit per logical change**, small commits, descriptive messages. Stop after
-  the step's final commit and summarize what was done and what gate passed.
+- **Commit per logical change**, small commits, descriptive messages — the PR
+  is the review unit, the commits are its narrative. Stop after the step's
+  final commit and summarize what was done and what gate passed.
 
 ## Hard prohibitions
 
