@@ -75,7 +75,8 @@ CREATE TABLE public.notes (
     tenant_id bigint NOT NULL,
     content character varying,
     created_at timestamp(6) with time zone NOT NULL,
-    updated_at timestamp(6) with time zone NOT NULL
+    updated_at timestamp(6) with time zone NOT NULL,
+    lookup_email character varying
 );
 
 ALTER TABLE ONLY public.notes FORCE ROW LEVEL SECURITY;
@@ -594,6 +595,7 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260707130000'),
 ('20260707120000'),
 ('20260707060000'),
 ('20260707050000'),
