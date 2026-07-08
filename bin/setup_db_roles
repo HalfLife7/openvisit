@@ -52,6 +52,18 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${RUNTIME
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${RUNTIME_ROLE};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${RUNTIME_ROLE};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${RUNTIME_ROLE};
+-- audit_entries is append-only at the database level (guide 8.1) — the
+-- blanket grant above just re-granted UPDATE/DELETE, take them back.
+-- Grants don't survive structure.sql (pg_dump -x), so this, not the
+-- migration, is what keeps rebuilt databases append-only. Guarded: this
+-- script also runs before the table exists (fresh setup, pre-migration).
+DO \$\$
+BEGIN
+  IF to_regclass('public.audit_entries') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE ON public.audit_entries FROM ${RUNTIME_ROLE};
+  END IF;
+END
+\$\$;
 SQL
   echo "granted ${RUNTIME_ROLE} DML on ${db}"
 done
