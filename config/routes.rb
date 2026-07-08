@@ -9,6 +9,9 @@ Rails.application.routes.draw do
       resource :totp_challenge, only: %i[ new create ]
       resource :totp_enrollment, only: %i[ new create ]
       resource :recovery_codes, only: %i[ show create ]
+      resources :users, only: [] do
+        resource :two_factor_reset, only: :create
+      end
       root "dashboard#show", as: :staff_root
     end
   end

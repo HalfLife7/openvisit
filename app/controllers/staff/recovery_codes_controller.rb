@@ -1,7 +1,7 @@
 module Staff
   # Show-once display and regeneration of recovery codes (guide 7.3).
-  # NOTE: the admin 2FA-reset path is deliberately deferred to Step 8 — it
-  # must write an audit record, and the audit table doesn't exist yet.
+  # The admin 2FA-reset lives in TwoFactorResetsController (Step 8 — it
+  # writes an audit record on every use).
   class RecoveryCodesController < BaseController
     def show
       # Fresh plaintext codes exist only in the flash of the redirect that
