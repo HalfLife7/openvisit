@@ -20,11 +20,13 @@ module Staff
       if outcome
         session.delete(:pending_user_id)
         start_new_session_for user
+        with_tenant(user.tenant) { record_login_audit(user, outcome) }
         if outcome[:codes_left] && outcome[:codes_left] <= RecoveryCode::LOW_CODES_THRESHOLD
           flash[:alert] = "Only #{outcome[:codes_left]} recovery codes left — regenerate them soon."
         end
         redirect_to after_authentication_url
       else
+        with_tenant(user.tenant) { Audit.record(actor: user, action: "login.failed_totp") }
         redirect_to new_totp_challenge_path, alert: "That code didn't work. Try again."
       end
     end
@@ -41,9 +43,18 @@ module Staff
     # Returns a truthy outcome hash on success, nil on failure.
     def verify_second_factor(user, code)
       if user.totp_credential&.verify(code)
-        {}
+        { second_factor: "totp" }
       elsif RecoveryCode.redeem(user, code)
-        { codes_left: user.recovery_codes.unused.count }
+        { second_factor: "recovery_code", codes_left: user.recovery_codes.unused.count }
+      end
+    end
+
+    def record_login_audit(user, outcome)
+      Audit.record(actor: user, action: "login.succeeded",
+        metadata: { second_factor: outcome[:second_factor] })
+      if outcome[:second_factor] == "recovery_code"
+        Audit.record(actor: user, action: "recovery_code.used",
+          metadata: { codes_left: outcome[:codes_left] })
       end
     end
   end
