@@ -56,6 +56,9 @@ RSpec.describe "Staff authentication", type: :request do
       get "/totp_enrollment/new"
       secret = session[:pending_totp_secret]
       expect(secret).to be_present
+      # QR ships as a data-URI <img>, never inline SVG (Brakeman/XSS posture).
+      expect(response.body).to include("data:image/svg+xml;base64,")
+      expect(response.body).not_to include("<svg")
 
       post "/totp_enrollment", params: { otp_code: ROTP::TOTP.new(secret).now }
       expect(response).to redirect_to("http://app.openvisit.ca/recovery_codes")

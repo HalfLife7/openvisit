@@ -12,7 +12,10 @@ module Staff
       session[:pending_totp_secret] ||= ROTP::Base32.random
       provisioning_uri = ROTP::TOTP.new(session[:pending_totp_secret], issuer: TotpCredential::ISSUER)
         .provisioning_uri(Current.user.email_address)
-      @qr_svg = RQRCode::QRCode.new(provisioning_uri).as_svg(module_size: 4, viewbox: true)
+      # Base64 data URI in an <img>, never inline SVG: an <img> context
+      # cannot execute scripts, so nothing here rides into the page raw.
+      qr_svg = RQRCode::QRCode.new(provisioning_uri).as_svg(module_size: 4)
+      @qr_data_uri = "data:image/svg+xml;base64,#{Base64.strict_encode64(qr_svg)}"
       @secret = session[:pending_totp_secret]
     end
 
