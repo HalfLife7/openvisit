@@ -578,6 +578,14 @@ Verify in `psql` that stored values are ciphertext, that the model reads them tr
 
 **Done when:** audit entries are written by the auth events and are database-immutable (an UPDATE as the runtime role fails); encrypted fields round-trip; deterministic lookup works; a test covers audit immutability.
 
+### Step 8 decisions (recorded 2026-07-07)
+
+- **The REVOKE alone is not enough — it must also live in `bin/setup_db_roles`.** Grants don't survive `structure.sql` (`pg_dump -x`), and the script's blanket `GRANT ... ON ALL TABLES` after every test-DB rebuild would silently re-grant UPDATE/DELETE on `audit_entries`. The script now re-applies the revoke after its grants (guarded for pre-migration runs), and privilege meta-specs in `spec/isolation/audit_append_only_spec.rb` are the net that catches a future re-grant.
+- **CI stays keyless by design.** `RAILS_MASTER_KEY` lives in dev and Kamal secrets, never GitHub. The `KeySource` seam falls back to fixed throwaway keys **in the test environment only** and raises at boot anywhere else — verified by running the suite with `config/master.key` moved aside. If real-key CI is ever wanted, add the GitHub secret and uncomment the env line in `ci.yml`; nothing else changes.
+- What 8.2 calls `users.otp_secret` is `totp_credentials.secret` since the Step 7 relocation — that's the column now encrypted (non-deterministic). The deterministic proof field is `notes.lookup_email` on the scratch model, standing in for Phase 1's `patients.email`.
+- `login.succeeded` metadata records which second factor was used (`none`/`totp`/`recovery_code`). A failed *password* writes no audit row: there's no authenticated actor and no tenant to attribute it to (the audit table is tenant-owned and RLS'd).
+- The admin 2FA-reset (deferred from Step 7) also terminates the target's sessions, forcing re-login + re-enrollment. It ships route + controller + specs only; the staff user list UI arrives with Phase 1.
+
 ---
 
 ## Phase 0 exit checklist
