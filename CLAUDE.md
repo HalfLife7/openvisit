@@ -23,9 +23,15 @@ guide, **stop and report the conflict — do not improvise.**
   never "continue" past it, never combine steps, never start the next one.
 - **One branch + one PR per step** (adopted 2026-07-07; Steps 1–7 predate
   this and were committed to main directly).
-  - Branch from up-to-date `main` before the first change:
-    `step-N-short-slug` (e.g. `step-8-audit-encryption`).
-  - **Never commit or push directly to `main`.**
+  - Branch from up-to-date `main` before the first change. Naming:
+    `type/kebab-slug` —
+    - `step/N-short-slug` — guide step work (e.g. `step/8-audit-encryption`)
+    - `feature/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`,
+      `spike/<slug>` — everything outside a numbered step
+  - **Never commit or push directly to `main`.** GitHub can't enforce this
+    on the current plan, so a committed pre-push hook does
+    (`bin/git-hooks/pre-push`, activated by `bin/setup` via
+    `git config core.hooksPath bin/git-hooks`).
   - Push the branch and open a PR early (draft is fine) so CI runs while the
     step is in progress. Title: `Phase 0 Step N — <step name>`. Body: what
     the step delivers, decisions/deviations made, and the "Done when" gate
