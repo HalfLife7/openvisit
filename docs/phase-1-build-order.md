@@ -1,6 +1,6 @@
 # Phase 1 — Build Order & Rationale
 
-Companion to `scheduling-saas-plan.md` (§6 is the domain-model spec this phase implements; §7 places Phase 1 in the roadmap). This document covers **what to build, in what order, and why** — the same altitude as `phase-0-build-order.md`. Step-by-step implementation detail will live in a `phase-1-implementation-guide.md`, written as each step is picked up.
+Companion to `scheduling-saas-plan.md` (§6 is the domain-model spec this phase implements; §7 places Phase 1 in the roadmap). This document covers **what to build, in what order, and why** — the same altitude as `phase-0-build-order.md`. Step-by-step implementation detail lives in `phase-1-implementation-guide.md`, written up front (2026-07-09) with the pre-step decision round resolved; per-step deviations get recorded there as steps execute.
 
 **Entry gate:** the Phase 0 exit checklist (implementation guide, final section) is fully checked and the last Phase 0 PR is merged. Phase 1 does not start on an unproven foundation.
 
