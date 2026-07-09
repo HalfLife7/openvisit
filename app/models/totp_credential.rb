@@ -1,12 +1,15 @@
 # A staff user's confirmed TOTP secret. Fully tenant-scoped and RLS'd —
 # readable only after the tenant is known (enrollment and the second login
 # step both run with tenant context), unlike the deliberately global users
-# table. Secret is plaintext until Step 8's encryption seam.
+# table. Encrypted at rest via the KeySource seam (Step 8).
 class TotpCredential < ApplicationRecord
   ISSUER = "openvisit".freeze
 
   acts_as_tenant(:tenant)
   belongs_to :user
+
+  # Non-deterministic: never queried by value, only ever read back.
+  encrypts :secret
 
   validates :secret, presence: true
 

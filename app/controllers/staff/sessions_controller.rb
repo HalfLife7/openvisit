@@ -31,6 +31,12 @@ module Staff
         # Not yet enrolled: sign in, but require_totp_enrollment corrals
         # every staff page into enrollment until TOTP is confirmed.
         start_new_session_for user
+        # Explicit tenant context: this action runs pre-tenant (the
+        # around_action saw no @current_tenant), but the audit write is a
+        # tenant-owned INSERT like any other.
+        with_tenant(user.tenant) do
+          Audit.record(actor: user, action: "login.succeeded", metadata: { second_factor: "none" })
+        end
         redirect_to after_authentication_url
       else
         redirect_to new_session_path, alert: "Try another email address or password."
