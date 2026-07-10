@@ -268,6 +268,7 @@ end
 - **The `role` enum is now `validate: true`:** a crafted role in the invite form is a validation error instead of an `ArgumentError` 500. No behavior change for valid values.
 - **The §1.9 seed snippet was insufficient:** `locations` is RLS'd with FORCE, so even the owner needs `app.current_tenant` set — `ActsAsTenant.with_tenant` alone satisfies only the ORM layer and the INSERT is rejected. The seed sets both layers (transaction + `set_config`, the `ApplicationController#with_tenant` shape).
 - **Invitation URL helper is `edit_invitation_url(token:)`** — with `only: %i[edit update]` there is no `invitation_url` show route; §1.5's snippet was shorthand.
+- **Timezone validation uses `TZInfo::Timezone.all_country_zone_identifiers`, not `all_identifiers`** (§1.2's snippet). The full identifier list legitimately contains legacy fixed-offset zones — `"EST"` is a real IANA identifier — and its contents vary by platform (Debian moved legacy zones to tzdata-legacy; Ubuntu ships them inline), which CI caught as a dev-green/CI-red split on the "rejects EST" spec. Country zones (zone1970.tab) are platform-stable and match the intent: a clinic is a real place in a country.
 - **Blank password on acceptance is refused explicitly:** `has_secure_password` ignores a blank password on update, so without the guard a blank submission would mark the invitation accepted while leaving the random unusable password in place, stranding the account.
 
 ---

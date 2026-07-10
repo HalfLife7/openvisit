@@ -8,8 +8,8 @@
 
 <%= form_with model: location do |form| %>
   <%= form.text_field :name, required: true, placeholder: "Name" %><br>
-  <%# IANA identifiers only — the model validates; the select can't offer anything else. %>
-  <%= form.select :time_zone, TZInfo::Timezone.all_identifiers.sort, { selected: location.time_zone } %><br>
+  <%# IANA country zones only — the model validates; the select can't offer anything else. %>
+  <%= form.select :time_zone, TZInfo::Timezone.all_country_zone_identifiers.sort, { selected: location.time_zone } %><br>
   <%= form.submit %>
 <% end %>
 
