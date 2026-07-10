@@ -1,0 +1,11 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+
+<h1>Set your password</h1>
+
+<p>Welcome! Choose a password to finish setting up your account.</p>
+
+<%= form_with url: invitation_path(params[:token]), method: :put do |form| %>
+  <%= form.password_field :password, required: true, autocomplete: "new-password", placeholder: "Enter a password", maxlength: 72 %><br>
+  <%= form.password_field :password_confirmation, required: true, autocomplete: "new-password", placeholder: "Repeat the password", maxlength: 72 %><br>
+  <%= form.submit "Set password" %>
+<% end %>

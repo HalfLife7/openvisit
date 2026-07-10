@@ -12,6 +12,22 @@ RSpec.describe "Staff user management", type: :request do
     post "/session", params: { email_address:, password: }
   end
 
+  # An enrolled admin, signed in through the full two-step flow so the
+  # session is real, not conjured.
+  def sign_in_admin(tenant: clinic_a, email_address: "admin@clinic-a.test")
+    admin = as_tenant(tenant) do
+      create(:user, :with_totp, email_address:, password: "pw-123456789", role: "admin")
+    end
+    secret = as_tenant(tenant) { admin.totp_credential.secret }
+    sign_in email_address, "pw-123456789"
+    post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
+    admin
+  end
+
+  def audit_entries(action)
+    as_tenant(clinic_a) { AuditEntry.where(action:).order(:id).to_a }
+  end
+
   describe "deactivation enforcement" do
     let!(:user) do
       as_tenant(clinic_a) do
@@ -46,6 +62,221 @@ RSpec.describe "Staff user management", type: :request do
         "a surviving session for a deactivated user must not keep working"
       expect(as_tenant(clinic_a) { user.sessions.count }).to eq(0),
         "the refused session must be destroyed, not just ignored"
+    end
+  end
+
+  describe "authorization" do
+    it "redirects practitioner and reception away from the users surface" do
+      %w[practitioner reception].each do |role|
+        user = as_tenant(clinic_a) do
+          create(:user, :with_totp, email_address: "#{role}@clinic-a.test", password: "pw-123456789", role:)
+        end
+        secret = as_tenant(clinic_a) { user.totp_credential.secret }
+        sign_in user.email_address, "pw-123456789"
+        post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
+
+        get "/users"
+        expect(response).to redirect_to("http://app.openvisit.ca/"),
+          "#{role} must be turned away by require_admin"
+        follow_redirect!
+        expect(response.body).to include("Not authorized.")
+
+        delete "/session"
+      end
+    end
+  end
+
+  describe "the staff list" do
+    before { sign_in_admin }
+
+    it "lists only the current tenant's users" do
+      as_tenant(clinic_a) { create(:user, email_address: "alpha-only@clinic-a.test") }
+      as_tenant(clinic_b) { create(:user, email_address: "bravo-only@clinic-b.test") }
+
+      get "/users"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("alpha-only@clinic-a.test")
+      expect(response.body).not_to include("bravo-only@clinic-b.test"),
+        "a staff list must never show another tenant's users"
+    end
+  end
+
+  describe "inviting a user" do
+    before { sign_in_admin }
+
+    def invite(email_address: "invitee@clinic-a.test", role: "reception")
+      post "/users", params: { user: { email_address:, role: } }
+    end
+
+    def invitation_path_from(body)
+      url = Nokogiri::HTML(body).at_css("#invitation-url").text
+      expect(url).to include("/invitations/")
+      URI.parse(url).path
+    end
+
+    it "creates the user and shows the invitation link exactly once, audited" do
+      invite
+      expect(response).to have_http_status(:ok)
+      path = invitation_path_from(response.body)
+
+      invitee = as_tenant(clinic_a) { User.find_by!(email_address: "invitee@clinic-a.test") }
+      expect(invitee.invitation_pending?).to be(true)
+
+      entry = audit_entries("user.invited").sole
+      expect(entry.metadata).to eq("role" => "reception", "invited_user_id" => invitee.id)
+
+      # The link works for the invitee (fresh, unauthenticated context).
+      delete "/session"
+      get path
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "re-renders the form on a duplicate email" do
+      as_tenant(clinic_a) { create(:user, email_address: "invitee@clinic-a.test") }
+      expect { invite }.not_to change { as_tenant(clinic_a) { User.count } }
+      expect(response).to have_http_status(422)
+    end
+
+    it "rejects an unknown role without creating a user" do
+      invite(role: "superuser")
+      expect(response).to have_http_status(422)
+      expect(as_tenant(clinic_a) { User.exists?(email_address: "invitee@clinic-a.test") }).to be(false)
+    end
+  end
+
+  describe "accepting an invitation" do
+    let!(:admin) { sign_in_admin }
+
+    def invitation_path_for(user)
+      "/invitations/#{user.generate_token_for(:invitation)}/edit"
+    end
+
+    let(:invitee) do
+      post "/users", params: { user: { email_address: "invitee@clinic-a.test", role: "reception" } }
+      as_tenant(clinic_a) { User.find_by!(email_address: "invitee@clinic-a.test") }
+    end
+
+    before do
+      invitee
+      delete "/session" # the invitee opens the link unauthenticated
+    end
+
+    it "sets the password once, audits it, and funnels into login + TOTP enrollment" do
+      path = invitation_path_for(invitee)
+      put path.sub("/edit", ""), params: { password: "chosen-pw-12345", password_confirmation: "chosen-pw-12345" }
+      expect(response.headers["Location"]).to end_with("/session/new")
+
+      entry = audit_entries("user.invitation_accepted").sole
+      expect(entry.actor_id).to eq(invitee.id)
+      expect(invitee.reload.invitation_pending?).to be(false)
+
+      # The link is spent: the salt rotated with the password.
+      get path
+      expect(response).to have_http_status(:not_found)
+
+      # Normal login corrals into TOTP enrollment — the one funnel.
+      sign_in "invitee@clinic-a.test", "chosen-pw-12345"
+      follow_redirect!
+      expect(response.headers["Location"]).to end_with("/totp_enrollment/new")
+    end
+
+    it "does not accept a blank password" do
+      token_path = invitation_path_for(invitee).sub("/edit", "")
+      put token_path, params: { password: "", password_confirmation: "" }
+      expect(response.headers["Location"]).to include("/invitations/"),
+        "a blank password must re-prompt, not mark the invitation accepted"
+      expect(invitee.reload.invitation_pending?).to be(true)
+    end
+
+    it "404s a garbage token" do
+      get "/invitations/not-a-real-token/edit"
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "404s an expired token" do
+      path = travel_to(8.days.ago) { invitation_path_for(invitee) }
+      get path
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
+  describe "regenerating an invitation" do
+    let!(:admin) { sign_in_admin }
+
+    let(:invitee) do
+      post "/users", params: { user: { email_address: "invitee@clinic-a.test", role: "reception" } }
+      as_tenant(clinic_a) { User.find_by!(email_address: "invitee@clinic-a.test") }
+    end
+
+    it "shows a fresh link while the invitation is pending" do
+      post "/users/#{invitee.id}/regenerate_invitation"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("/invitations/")
+      expect(audit_entries("user.invited").last.metadata).to include("regenerated" => true)
+    end
+
+    it "refuses once the invitation was accepted — that would mint a sign-in link for a live account" do
+      as_tenant(clinic_a) do
+        ActsAsTenant.with_tenant(clinic_a) do
+          invitee.update!(password: "chosen-pw-12345", invitation_accepted_at: Time.current)
+        end
+      end
+
+      post "/users/#{invitee.id}/regenerate_invitation"
+      expect(response).to redirect_to("http://app.openvisit.ca/users")
+      follow_redirect!
+      expect(response.body).to include("already accepted")
+    end
+  end
+
+  describe "deactivate/reactivate from the staff list" do
+    let!(:admin) { sign_in_admin }
+    let!(:target) do
+      as_tenant(clinic_a) { create(:user, email_address: "target@clinic-a.test", password: "pw-123456789") }
+    end
+
+    it "deactivates, destroys the target's sessions, audits — and reactivates, audited" do
+      as_tenant(clinic_a) { target.sessions.create!(user_agent: "spec", ip_address: "127.0.0.1") }
+
+      post "/users/#{target.id}/deactivate"
+      expect(response).to redirect_to("http://app.openvisit.ca/users")
+      expect(target.reload.active?).to be(false)
+      expect(as_tenant(clinic_a) { target.sessions.count }).to eq(0)
+      expect(audit_entries("user.deactivated").sole.metadata).to eq("target_user_id" => target.id)
+
+      post "/users/#{target.id}/reactivate"
+      expect(target.reload.active?).to be(true)
+      expect(audit_entries("user.reactivated").sole.metadata).to eq("target_user_id" => target.id)
+    end
+
+    it "refuses self-deactivation — a tenant with zero active admins is bricked" do
+      post "/users/#{admin.id}/deactivate"
+      expect(response).to redirect_to("http://app.openvisit.ca/users")
+      expect(admin.reload.active?).to be(true)
+      expect(audit_entries("user.deactivated")).to be_empty
+    end
+
+    it "404s a target from another tenant" do
+      foreign = as_tenant(clinic_b) { create(:user, email_address: "target@clinic-b.test") }
+      post "/users/#{foreign.id}/deactivate"
+      expect(response).to have_http_status(:not_found)
+      expect(foreign.reload.active?).to be(true)
+    end
+  end
+
+  describe "the 2FA-reset button's endpoint (wired in the staff list)" do
+    let!(:admin) { sign_in_admin }
+    let!(:target) do
+      as_tenant(clinic_a) do
+        create(:user, :with_totp, email_address: "target@clinic-a.test", password: "pw-123456789")
+      end
+    end
+
+    it "resets the target's second factor end-to-end" do
+      post "/users/#{target.id}/two_factor_reset"
+      expect(response).to redirect_to("http://app.openvisit.ca/")
+      expect(target.reload.otp_required).to be(false)
+      expect(as_tenant(clinic_a) { target.totp_credential }).to be_nil
     end
   end
 end

@@ -294,7 +294,9 @@ CREATE TABLE public.users (
     otp_required boolean DEFAULT false NOT NULL,
     created_at timestamp(6) with time zone NOT NULL,
     updated_at timestamp(6) with time zone NOT NULL,
-    deactivated_at timestamp(6) with time zone
+    deactivated_at timestamp(6) with time zone,
+    invited_at timestamp(6) with time zone,
+    invitation_accepted_at timestamp(6) with time zone
 );
 
 
@@ -674,6 +676,7 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260710044252'),
 ('20260710043819'),
 ('20260710042540'),
 ('20260707130000'),

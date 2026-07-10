@@ -9,9 +9,15 @@ Rails.application.routes.draw do
       resource :totp_challenge, only: %i[ new create ]
       resource :totp_enrollment, only: %i[ new create ]
       resource :recovery_codes, only: %i[ show create ]
-      resources :users, only: [] do
+      resources :users, only: %i[ index new create ] do
         resource :two_factor_reset, only: :create
+        member do
+          post :deactivate
+          post :reactivate
+          post :regenerate_invitation
+        end
       end
+      resources :invitations, param: :token, only: %i[ edit update ]
       root "dashboard#show", as: :staff_root
     end
   end

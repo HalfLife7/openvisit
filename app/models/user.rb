@@ -13,7 +13,14 @@ class User < ApplicationRecord
   has_one :totp_credential, dependent: :destroy
   has_many :recovery_codes, dependent: :delete_all
 
-  enum :role, %w[admin practitioner reception].index_by(&:itself)
+  enum :role, %w[admin practitioner reception].index_by(&:itself), validate: true
+
+  # One-time invitation link (Step 1 decision: no email until Phase 2 SES —
+  # the admin conveys the URL). Invalidated automatically when the password
+  # changes: the salt rotates when the invitee sets their password.
+  generates_token_for :invitation, expires_in: 7.days do
+    password_salt&.last(10)
+  end
 
   # Deactivation, not deletion — users are referenced by sessions and the
   # audit trail. Enforced at sign-in AND session resumption.
@@ -24,4 +31,9 @@ class User < ApplicationRecord
   validates_uniqueness_to_tenant :email_address
 
   def active? = deactivated_at.nil?
+
+  # Gates invite regeneration: minting a fresh invitation token for a user
+  # who already set their password would be a sign-in link for a live
+  # account — only invited-and-never-accepted users qualify.
+  def invitation_pending? = invited_at.present? && invitation_accepted_at.nil?
 end
