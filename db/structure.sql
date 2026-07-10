@@ -293,7 +293,8 @@ CREATE TABLE public.users (
     role character varying NOT NULL,
     otp_required boolean DEFAULT false NOT NULL,
     created_at timestamp(6) with time zone NOT NULL,
-    updated_at timestamp(6) with time zone NOT NULL
+    updated_at timestamp(6) with time zone NOT NULL,
+    deactivated_at timestamp(6) with time zone
 );
 
 
@@ -673,6 +674,7 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260710043819'),
 ('20260710042540'),
 ('20260707130000'),
 ('20260707120000'),

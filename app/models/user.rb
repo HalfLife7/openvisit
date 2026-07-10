@@ -15,7 +15,13 @@ class User < ApplicationRecord
 
   enum :role, %w[admin practitioner reception].index_by(&:itself)
 
+  # Deactivation, not deletion — users are referenced by sessions and the
+  # audit trail. Enforced at sign-in AND session resumption.
+  scope :active, -> { where(deactivated_at: nil) }
+
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   validates :email_address, presence: true
   validates_uniqueness_to_tenant :email_address
+
+  def active? = deactivated_at.nil?
 end
