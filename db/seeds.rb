@@ -16,3 +16,21 @@ if Rails.env.development?
     end
   end
 end
+
+# One location per tenant (Phase 1 Step 1). Deliberately different zones so
+# timezone bugs have a chance to show in dev. locations is RLS'd with FORCE —
+# even the owner needs app.current_tenant set — so this seed sets BOTH tenant
+# layers, the same shape as ApplicationController#with_tenant.
+LOCATION_ZONES = { "clinic-a" => "America/Toronto", "clinic-b" => "America/Vancouver" }.freeze
+Tenant.find_each do |tenant|
+  ActiveRecord::Base.transaction do
+    ActiveRecord::Base.connection.exec_query(
+      "SELECT set_config('app.current_tenant', $1, true)", "SQL", [ tenant.id.to_s ]
+    )
+    ActsAsTenant.with_tenant(tenant) do
+      Location.find_or_create_by!(name: "Main Clinic") do |location|
+        location.time_zone = LOCATION_ZONES.fetch(tenant.subdomain, "America/Toronto")
+      end
+    end
+  end
+end

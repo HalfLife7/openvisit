@@ -261,6 +261,15 @@ end
 
 **Done when:** full suite green via `bin/rspec` (including the new shared-example spec proving `locations` isolated); deliberately commenting out `add_tenant_scoping :locations` in a scratch migration on a scratch branch makes the meta-spec fail (drill — do not commit); in dev: admin invites a user at `app.lvh.me:3000`, copies the link, opens it in a private window, sets a password, logs in, gets corralled into TOTP enrollment; a deactivated user's session dies immediately; the 2FA-reset button works end-to-end; CI green on the PR.
 
+### Step 1 decisions (recorded during implementation, 2026-07-10)
+
+- **§1.4's "session.user works" was wrong on mechanics:** a bare `session.user` pre-tenant raises `ActsAsTenant::Errors::NoTenantSet` (verified empirically — acts_as_tenant scopes the association load like any User query). The deactivation check in `resume_session` wraps the read in `ActsAsTenant.without_tenant`, the same sanctioned-site pattern as every other pre-tenant users read. The intent of "no tenant plumbing" (don't resolve/set a tenant during resumption) is preserved.
+- **`users` gained `invited_at` + `invitation_accepted_at`** (not in the guide's schema). "Regenerate invite (if never accepted)" needs a server-side gate, not just UI: a regenerated invitation token for an account that already set its password is a sign-in link for a live user — an admin-to-account-takeover surface. `invitation_pending?` (`invited_at` set, `invitation_accepted_at` nil) is that gate, and only invite-created users ever qualify.
+- **The `role` enum is now `validate: true`:** a crafted role in the invite form is a validation error instead of an `ArgumentError` 500. No behavior change for valid values.
+- **The §1.9 seed snippet was insufficient:** `locations` is RLS'd with FORCE, so even the owner needs `app.current_tenant` set — `ActsAsTenant.with_tenant` alone satisfies only the ORM layer and the INSERT is rejected. The seed sets both layers (transaction + `set_config`, the `ApplicationController#with_tenant` shape).
+- **Invitation URL helper is `edit_invitation_url(token:)`** — with `only: %i[edit update]` there is no `invitation_url` show route; §1.5's snippet was shorthand.
+- **Blank password on acceptance is refused explicitly:** `has_secure_password` ignores a blank password on update, so without the guard a blank submission would mark the invitation accepted while leaving the random unusable password in place, stranding the account.
+
 ---
 
 ## Step 2 — Patients: the first real PHI table
