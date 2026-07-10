@@ -10,4 +10,11 @@
   <% end %>
 </ul>
 
+<% if Current.user.admin? %>
+  <p>
+    <%= link_to "Staff", users_path %> ·
+    <%= link_to "Locations", locations_path %>
+  </p>
+<% end %>
+
 <%= button_to "Sign out", session_path, method: :delete %>

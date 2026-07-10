@@ -18,6 +18,7 @@ Rails.application.routes.draw do
         end
       end
       resources :invitations, param: :token, only: %i[ edit update ]
+      resources :locations, only: %i[ index new create edit update ]
       root "dashboard#show", as: :staff_root
     end
   end
