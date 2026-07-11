@@ -102,41 +102,6 @@ ALTER SEQUENCE public.locations_id_seq OWNED BY public.locations.id;
 
 
 --
--- Name: notes; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.notes (
-    id bigint NOT NULL,
-    tenant_id bigint NOT NULL,
-    content character varying,
-    created_at timestamp(6) with time zone NOT NULL,
-    updated_at timestamp(6) with time zone NOT NULL,
-    lookup_email character varying
-);
-
-ALTER TABLE ONLY public.notes FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: notes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.notes_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: notes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.notes_id_seq OWNED BY public.notes.id;
-
-
---
 -- Name: patients; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -375,13 +340,6 @@ ALTER TABLE ONLY public.locations ALTER COLUMN id SET DEFAULT nextval('public.lo
 
 
 --
--- Name: notes id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notes ALTER COLUMN id SET DEFAULT nextval('public.notes_id_seq'::regclass);
-
-
---
 -- Name: patients id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -445,14 +403,6 @@ ALTER TABLE ONLY public.audit_entries
 
 ALTER TABLE ONLY public.locations
     ADD CONSTRAINT locations_pkey PRIMARY KEY (id);
-
-
---
--- Name: notes notes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notes
-    ADD CONSTRAINT notes_pkey PRIMARY KEY (id);
 
 
 --
@@ -523,13 +473,6 @@ CREATE INDEX index_audit_entries_on_tenant_id ON public.audit_entries USING btre
 --
 
 CREATE INDEX index_locations_on_tenant_id ON public.locations USING btree (tenant_id);
-
-
---
--- Name: index_notes_on_tenant_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_notes_on_tenant_id ON public.notes USING btree (tenant_id);
 
 
 --
@@ -668,14 +611,6 @@ ALTER TABLE ONLY public.recovery_codes
 
 
 --
--- Name: notes fk_rails_e420fccb7e; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notes
-    ADD CONSTRAINT fk_rails_e420fccb7e FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
 -- Name: audit_entries; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -686,12 +621,6 @@ ALTER TABLE public.audit_entries ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.locations ENABLE ROW LEVEL SECURITY;
-
---
--- Name: notes; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: patients; Type: ROW SECURITY; Schema: public; Owner: -
@@ -717,13 +646,6 @@ CREATE POLICY tenant_isolation ON public.audit_entries USING ((tenant_id = (NULL
 --
 
 CREATE POLICY tenant_isolation ON public.locations USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
-
-
---
--- Name: notes tenant_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_isolation ON public.notes USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
 
 
 --
@@ -760,6 +682,7 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260711051000'),
 ('20260711050000'),
 ('20260710044252'),
 ('20260710043819'),

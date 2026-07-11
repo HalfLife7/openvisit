@@ -1,5 +1,5 @@
 # The per-table boundary checklist every new tenant-owned table runs — the
-# notes boundary suite (spec/isolation/tenant_boundary_spec.rb) generalized
+# original boundary suite (spec/isolation/tenant_boundary_spec.rb) generalized
 # (Phase 1 Step 1). Usage, in a spec under spec/isolation/:
 #
 #   it_behaves_like "a tenant-isolated table", table: :locations, model: Location do

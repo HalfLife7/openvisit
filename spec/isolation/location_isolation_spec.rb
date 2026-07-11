@@ -7,7 +7,7 @@ RSpec.describe "Location isolation", type: :model do
     let(:create_row) { ->(tenant) { as_tenant(tenant) { create(:location, tenant:) } } }
   end
 
-  # Factory discipline (same net as :note and :user): a tenant-owned factory
+  # Factory discipline (same net as :patient and :user): a tenant-owned factory
   # must never invent a tenant silently — no tenant anywhere means RAISE.
   it "create(:location) with no tenant anywhere raises and creates no tenant" do
     expect {
