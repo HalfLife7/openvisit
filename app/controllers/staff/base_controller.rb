@@ -20,6 +20,13 @@ module Staff
       redirect_to new_totp_enrollment_path unless Current.user.otp_required?
     end
 
+    # The entire Phase 1 authorization story: admin-only staff management
+    # (users, locations). Booking surfaces stay open to all staff roles —
+    # no policy framework.
+    def require_admin
+      redirect_to staff_root_path, alert: "Not authorized." unless Current.user.admin?
+    end
+
     def set_tenant_from_current_user
       # users is ORM-scoped but deliberately un-RLS'd (Step 7 decision);
       # this pre-tenant read is one of the sanctioned without_tenant sites.

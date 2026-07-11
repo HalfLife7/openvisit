@@ -36,7 +36,11 @@ module Staff
     def pending_user
       return nil unless session[:pending_user_id]
       # Pre-tenant read of the un-RLS'd users table — sanctioned site.
-      ActsAsTenant.without_tenant { User.find_by(id: session[:pending_user_id]) }
+      user = ActsAsTenant.without_tenant { User.find_by(id: session[:pending_user_id]) }
+      # Deactivated mid-login (password verified, second factor not yet):
+      # the login ends here — same enforcement as sign-in and resumption,
+      # and no session or login.succeeded entry for a deactivated account.
+      user if user&.active?
     end
 
     # A recovery code is accepted as the second factor (guide 7.3).

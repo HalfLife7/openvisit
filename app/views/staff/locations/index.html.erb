@@ -1,0 +1,26 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Locations</h1>
+
+<table id="locations">
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Timezone</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @locations.each do |location| %>
+      <tr>
+        <td><%= location.name %></td>
+        <td><%= location.time_zone %></td>
+        <td><%= link_to "Edit", edit_location_path(location) %></td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<p><%= link_to "New location", new_location_path %></p>
+<p><%= link_to "Back to dashboard", staff_root_path %></p>

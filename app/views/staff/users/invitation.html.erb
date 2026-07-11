@@ -1,0 +1,9 @@
+<h1>Invitation for <%= @user.email_address %></h1>
+
+<p><strong>Copy this link now — it is shown only once.</strong>
+It expires in 7 days and stops working the moment a password is set.
+Regenerate it from the staff list if it is lost or expires unaccepted.</p>
+
+<p><code id="invitation-url"><%= @invitation_url %></code></p>
+
+<p><%= link_to "Back to staff", users_path %></p>

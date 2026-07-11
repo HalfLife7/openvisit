@@ -261,6 +261,26 @@ end
 
 **Done when:** full suite green via `bin/rspec` (including the new shared-example spec proving `locations` isolated); deliberately commenting out `add_tenant_scoping :locations` in a scratch migration on a scratch branch makes the meta-spec fail (drill — do not commit); in dev: admin invites a user at `app.lvh.me:3000`, copies the link, opens it in a private window, sets a password, logs in, gets corralled into TOTP enrollment; a deactivated user's session dies immediately; the 2FA-reset button works end-to-end; CI green on the PR.
 
+### Step 1 decisions (recorded during implementation, 2026-07-10)
+
+- **§1.4's "session.user works" was wrong on mechanics:** a bare `session.user` pre-tenant raises `ActsAsTenant::Errors::NoTenantSet` (verified empirically — acts_as_tenant scopes the association load like any User query). The deactivation check in `resume_session` wraps the read in `ActsAsTenant.without_tenant`, the same sanctioned-site pattern as every other pre-tenant users read. The intent of "no tenant plumbing" (don't resolve/set a tenant during resumption) is preserved.
+- **`users` gained `invited_at` + `invitation_accepted_at`** (not in the guide's schema). "Regenerate invite (if never accepted)" needs a server-side gate, not just UI: a regenerated invitation token for an account that already set its password is a sign-in link for a live user — an admin-to-account-takeover surface. `invitation_pending?` (`invited_at` set, `invitation_accepted_at` nil) is that gate, and only invite-created users ever qualify.
+- **The `role` enum is now `validate: true`:** a crafted role in the invite form is a validation error instead of an `ArgumentError` 500. No behavior change for valid values.
+- **The §1.9 seed snippet was insufficient:** `locations` is RLS'd with FORCE, so even the owner needs `app.current_tenant` set — `ActsAsTenant.with_tenant` alone satisfies only the ORM layer and the INSERT is rejected. The seed sets both layers (transaction + `set_config`, the `ApplicationController#with_tenant` shape).
+- **Invitation URL helper is `edit_invitation_url(token:)`** — with `only: %i[edit update]` there is no `invitation_url` show route; §1.5's snippet was shorthand.
+- **Timezone validation uses `TZInfo::Timezone.all_country_zone_identifiers`, not `all_identifiers`** (§1.2's snippet). The full identifier list legitimately contains legacy fixed-offset zones — `"EST"` is a real IANA identifier — and its contents vary by platform (Debian moved legacy zones to tzdata-legacy; Ubuntu ships them inline), which CI caught as a dev-green/CI-red split on the "rejects EST" spec. Country zones (zone1970.tab) are platform-stable and match the intent: a clinic is a real place in a country.
+- **Blank password on acceptance is refused explicitly:** `has_secure_password` ignores a blank password on update, so without the guard a blank submission would mark the invitation accepted while leaving the random unusable password in place, stranding the account.
+
+### Step 1 review fixes (PR #8 review, 2026-07-10)
+
+- **Regenerating an invitation now revokes the old link first:** the token derives from the password salt, so the old link previously stayed valid until its own 7-day expiry — but regeneration exists precisely for a link that may be in the wrong hands. The action rotates the (still unusable) placeholder password before minting, which kills every prior token.
+- **The TOTP second step re-checks `active?`:** deactivation was enforced at the password step and at resumption but not between them — a user deactivated mid-login could complete the challenge, briefly creating a session and recording a misleading `login.succeeded`. `pending_user` now returns nil for a deactivated account.
+- **Deactivation closes the invitation path too:** a deactivated invitee's link 404s like any bad token, and regenerating an invitation for a deactivated account is refused (reactivate first) — previously the invitee could set a password only to hit the generic sign-in refusal with no explanation.
+- **Invitation acceptance surfaces real errors and audits atomically:** the flash said "Passwords did not match" for every failure (including blank and >72 bytes — safe to be specific, the caller holds a valid token); and because this action runs pre-tenant (outside the around_action that makes admin actions atomic), the password update and the `user.invitation_accepted` audit fact committed separately — both now commit in one `with_tenant` transaction.
+- **Audit metadata carries no ids the subject columns already hold:** `invited_user_id`/`target_user_id` duplicated `subject_id` and were dropped before entries accumulated in the append-only log; `role` stays — it captures the role at invite time. Note for later steps: the admin actions are already state-change+audit atomic via `with_tenant_transaction`; only pre-tenant actions need their own wrapping.
+- **New-location timezone select defaults to America/Toronto** (developer decision) — previously the alphabetical first, Africa/Abidjan; a silently wrong zone is the DST bug class Location exists to prevent.
+- **Token-in-URL-path is accepted as-is** (developer decision): same shape as Rails' own password reset; single-use, salt-revoked, 7-day-bounded. Revisit only if log-hygiene requirements tighten.
+
 ---
 
 ## Step 2 — Patients: the first real PHI table

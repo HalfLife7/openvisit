@@ -23,6 +23,19 @@ module Authentication
 
     def resume_session
       Current.session ||= find_session_by_cookie
+      terminate_deactivated_session
+      Current.session
+    end
+
+    # Deactivation destroys the target's sessions, but a session that
+    # survived (race, bug) must not keep working — belt and suspenders.
+    def terminate_deactivated_session
+      return unless Current.session
+      # Pre-tenant read of the exempt users table — a sanctioned
+      # without_tenant site, same as login.
+      return if ActsAsTenant.without_tenant { Current.session.user.active? }
+      terminate_session
+      Current.session = nil
     end
 
     def find_session_by_cookie

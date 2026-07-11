@@ -17,6 +17,9 @@ module Staff
       user = ActsAsTenant.without_tenant do
         User.authenticate_by(params.permit(:email_address, :password))
       end
+      # A deactivated account fails sign-in exactly like a wrong password —
+      # the generic alert must not leak account status.
+      user = nil if user && !user.active?
 
       if user&.otp_required?
         # Two-step login (guide 7.2): the password alone never authenticates

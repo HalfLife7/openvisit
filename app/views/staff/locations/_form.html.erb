@@ -1,0 +1,19 @@
+<% if location.errors.any? %>
+  <ul style="color:red">
+    <% location.errors.full_messages.each do |message| %>
+      <li><%= message %></li>
+    <% end %>
+  </ul>
+<% end %>
+
+<%= form_with model: location do |form| %>
+  <%= form.text_field :name, required: true, placeholder: "Name" %><br>
+  <%# IANA country zones only — the model validates; the select can't offer anything else.
+      New locations default to America/Toronto (the expected market), never the
+      alphabetical first (Africa/Abidjan) — a silently wrong zone is a DST bug. %>
+  <%= form.select :time_zone, TZInfo::Timezone.all_country_zone_identifiers.sort,
+        { selected: location.time_zone || "America/Toronto" } %><br>
+  <%= form.submit %>
+<% end %>
+
+<p><%= link_to "Back to locations", locations_path %></p>

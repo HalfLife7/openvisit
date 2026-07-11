@@ -1,0 +1,50 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Staff</h1>
+
+<table id="users">
+  <thead>
+    <tr>
+      <th>Email</th>
+      <th>Role</th>
+      <th>Two-factor</th>
+      <th>Status</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @users.each do |user| %>
+      <tr>
+        <td><%= user.email_address %></td>
+        <td><%= user.role %></td>
+        <td><%= user.otp_required ? "enrolled" : "not enrolled" %></td>
+        <td>
+          <%= user.active? ? "active" : "deactivated" %>
+          <%= "(invite pending)" if user.invitation_pending? %>
+        </td>
+        <td>
+          <% if user == Current.user %>
+            (you)
+          <% else %>
+            <% if user.active? %>
+              <%= button_to "Deactivate", deactivate_user_path(user) %>
+            <% else %>
+              <%= button_to "Reactivate", reactivate_user_path(user) %>
+            <% end %>
+            <% if user.otp_required %>
+              <%= button_to "Reset 2FA", user_two_factor_reset_path(user) %>
+            <% end %>
+            <%# Only for active accounts — a deactivated invitee's link 404s. %>
+            <% if user.active? && user.invitation_pending? %>
+              <%= button_to "Regenerate invite", regenerate_invitation_user_path(user) %>
+            <% end %>
+          <% end %>
+        </td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<p><%= link_to "Invite a staff member", new_user_path %></p>
+<p><%= link_to "Back to dashboard", staff_root_path %></p>
