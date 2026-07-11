@@ -29,6 +29,11 @@ RSpec.describe "Staff location management", type: :request do
   describe "admin CRUD" do
     before { sign_in_as "admin" }
 
+    it "defaults a new location's timezone to America/Toronto, not the alphabetical first" do
+      get "/locations/new"
+      expect(response.body).to include(%(<option selected="selected" value="America/Toronto">))
+    end
+
     it "creates a location with an IANA timezone" do
       post "/locations", params: { location: { name: "Downtown", time_zone: "America/Vancouver" } }
       expect(response).to redirect_to("http://app.openvisit.ca/locations")
