@@ -1,0 +1,32 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1><%= @patient.full_name %></h1>
+
+<% if @patient.deleted_at %>
+  <p style="color:red">This patient was removed on <%= @patient.deleted_at.to_date %>.</p>
+<% end %>
+
+<dl>
+  <dt>Date of birth</dt>
+  <dd><%= @patient.date_of_birth %></dd>
+  <dt>Email</dt>
+  <dd><%= @patient.email %></dd>
+  <dt>Phone</dt>
+  <dd><%= @patient.phone %></dd>
+  <dt>Address</dt>
+  <dd><%= @patient.address %></dd>
+  <dt>Health card number</dt>
+  <dd><%= @patient.health_card_number %></dd>
+</dl>
+
+<% if @patient.deleted_at %>
+  <% if Current.user.admin? %>
+    <%= button_to "Restore", restore_patient_path(@patient) %>
+  <% end %>
+<% else %>
+  <p><%= link_to "Edit", edit_patient_path(@patient) %></p>
+  <%= button_to "Remove", patient_path(@patient), method: :delete %>
+<% end %>
+
+<p><%= link_to "Back to patients", patients_path %></p>

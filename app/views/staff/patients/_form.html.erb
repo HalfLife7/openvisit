@@ -1,0 +1,21 @@
+<% if patient.errors.any? %>
+  <ul style="color:red">
+    <% patient.errors.full_messages.each do |message| %>
+      <li><%= message %></li>
+    <% end %>
+  </ul>
+<% end %>
+
+<%= form_with model: patient do |form| %>
+  <%= form.text_field :first_name, required: true, placeholder: "First name" %><br>
+  <%= form.text_field :last_name, required: true, placeholder: "Last name" %><br>
+  <%# A date input submits ISO-8601 — exactly what the model validates. %>
+  <%= form.date_field :date_of_birth %><br>
+  <%= form.email_field :email, placeholder: "Email" %><br>
+  <%= form.telephone_field :phone, placeholder: "Phone" %><br>
+  <%= form.text_area :address, placeholder: "Address" %><br>
+  <%= form.text_field :health_card_number, placeholder: "Health card number" %><br>
+  <%= form.submit %>
+<% end %>
+
+<p><%= link_to "Back to patients", patients_path %></p>
