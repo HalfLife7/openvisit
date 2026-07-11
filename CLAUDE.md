@@ -44,6 +44,24 @@ guide, **stop and report the conflict — do not improvise.**
     give the developer the PR-creation URL instead.
 - **A step is not done until its "Done when" gate passes.** Run the verification
   commands literally and show their output. Self-assessment is not verification.
+- **Test-driven development, red first (adopted 2026-07-10).** For each
+  behavior slice within a step:
+  1. Write the specs first — happy path, edge cases, error cases, and the
+     tenant-isolation/auth/audit cases — from the guide's requirements,
+     before any implementation.
+  2. Run them and confirm each fails **for the right reason** (an assertion
+     failure or a missing route/method — not a typo or setup error). A spec
+     that passes before the implementation exists is vacuous or the behavior
+     already exists: stop and investigate, don't keep it as cover.
+  3. Implement until green. Make the spec pass by building the behavior —
+     never by weakening the spec (see prohibitions below).
+  4. If review or a bug later reveals a missed case, the fix starts with a
+     failing regression spec, then the code change.
+
+  Exempt: pure refactors under existing green specs, and view-only cosmetic
+  changes with no behavior. When a step's interface is genuinely unsettled,
+  say so and agree on the spec shape with the developer before writing tests
+  against a guess.
 - **Run the full test suite after every change.** Never proceed on a red suite.
 - **Commit per logical change**, small commits, descriptive messages — the PR
   is the review unit, the commits are its narrative. Stop after the step's
