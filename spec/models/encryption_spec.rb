@@ -36,4 +36,46 @@ RSpec.describe "Encryption seam", type: :model do
       expect(note.reload.lookup_email).to eq(email)
     end
   end
+
+  describe "patients — the first real PHI table (Phase 1 Step 2)" do
+    let(:phi) do
+      { first_name: "Firstina", last_name: "Lastova", date_of_birth: "1990-02-28",
+        email: "pat.encrypted@example.com", phone: "555-0100",
+        address: "1 Encrypted Way", health_card_number: "1234-567-890" }
+    end
+
+    it "stores every PHI column as ciphertext and reads them back transparently" do
+      patient = as_tenant(clinic_a) { create(:patient, tenant: clinic_a, **phi) }
+
+      as_tenant(clinic_a) do
+        patient.reload
+        phi.each do |column, plaintext|
+          raw = raw_column_value(:patients, column, patient.id)
+          expect(raw).not_to include(plaintext), "#{column} stored in cleartext"
+          expect(patient.public_send(column)).to eq(plaintext)
+        end
+      end
+    end
+
+    it "finds a patient by email through the deterministic column" do
+      patient = as_tenant(clinic_a) { create(:patient, tenant: clinic_a, email: "lookup@example.com") }
+
+      as_tenant(clinic_a) do
+        expect(Patient.where(email: "lookup@example.com")).to contain_exactly(patient)
+      end
+    end
+
+    it "gives equal plaintext different ciphertexts in a non-deterministic column" do
+      twin_a, twin_b = as_tenant(clinic_a) do
+        [ create(:patient, tenant: clinic_a, first_name: "Same"),
+          create(:patient, tenant: clinic_a, first_name: "Same") ]
+      end
+
+      as_tenant(clinic_a) do
+        raw_a = raw_column_value(:patients, :first_name, twin_a.id)
+        raw_b = raw_column_value(:patients, :first_name, twin_b.id)
+        expect(raw_a).not_to eq(raw_b), "non-deterministic encryption must not repeat ciphertext"
+      end
+    end
+  end
 end
