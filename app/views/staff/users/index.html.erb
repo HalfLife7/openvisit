@@ -35,7 +35,8 @@
             <% if user.otp_required %>
               <%= button_to "Reset 2FA", user_two_factor_reset_path(user) %>
             <% end %>
-            <% if user.invitation_pending? %>
+            <%# Only for active accounts — a deactivated invitee's link 404s. %>
+            <% if user.active? && user.invitation_pending? %>
               <%= button_to "Regenerate invite", regenerate_invitation_user_path(user) %>
             <% end %>
           <% end %>

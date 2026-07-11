@@ -35,12 +35,13 @@ module Staff
 
     def set_user_by_token
       # Pre-tenant lookup by signed token — sanctioned without_tenant site.
-      # Bad, expired, or already-spent (the salt rotated with the password)
-      # tokens all 404: the link is not a probe for account state.
+      # Bad, expired, already-spent (the salt rotated with the password),
+      # and deactivated-invitee tokens all 404: deactivation closes every
+      # way in, and the link is not a probe for account state.
       @user = ActsAsTenant.without_tenant do
         User.find_by_token_for(:invitation, params[:token])
       end
-      raise ActiveRecord::RecordNotFound unless @user
+      raise ActiveRecord::RecordNotFound unless @user&.active?
     end
   end
 end

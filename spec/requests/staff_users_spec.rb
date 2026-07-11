@@ -63,6 +63,27 @@ RSpec.describe "Staff user management", type: :request do
       expect(as_tenant(clinic_a) { user.sessions.count }).to eq(0),
         "the refused session must be destroyed, not just ignored"
     end
+
+    it "refuses the second factor for a user deactivated between the two login steps" do
+      enrolled = as_tenant(clinic_a) do
+        create(:user, :with_totp, email_address: "enrolled@clinic-a.test", password: "pw-123456789")
+      end
+      secret = as_tenant(clinic_a) { enrolled.totp_credential.secret }
+
+      sign_in "enrolled@clinic-a.test", "pw-123456789"
+      expect(response.headers["Location"]).to end_with("/totp_challenge/new")
+
+      # Deactivated while the TOTP prompt is on screen.
+      as_tenant(clinic_a) { enrolled.update!(deactivated_at: Time.current) }
+
+      post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
+      expect(response.headers["Location"]).to end_with("/session/new"),
+        "a valid code must not finish a deactivated account's login"
+      expect(as_tenant(clinic_a) { enrolled.sessions.count }).to eq(0),
+        "no session may be created for a deactivated account"
+      expect(audit_entries("login.succeeded")).to be_empty,
+        "a refused login must not record login.succeeded"
+    end
   end
 
   describe "authorization" do
@@ -198,6 +219,14 @@ RSpec.describe "Staff user management", type: :request do
       get path
       expect(response).to have_http_status(:not_found)
     end
+
+    it "404s the link for a deactivated invitee — deactivation closes every way in" do
+      path = invitation_path_for(invitee)
+      as_tenant(clinic_a) { invitee.update!(deactivated_at: Time.current) }
+
+      get path
+      expect(response).to have_http_status(:not_found)
+    end
   end
 
   describe "regenerating an invitation" do
@@ -213,6 +242,29 @@ RSpec.describe "Staff user management", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("/invitations/")
       expect(audit_entries("user.invited").last.metadata).to include("regenerated" => true)
+    end
+
+    it "revokes the previously issued link — regeneration is for a link in unknown hands" do
+      old_path = "/invitations/#{invitee.generate_token_for(:invitation)}/edit"
+
+      post "/users/#{invitee.id}/regenerate_invitation"
+      expect(response).to have_http_status(:ok)
+      new_path = URI.parse(Nokogiri::HTML(response.body).at_css("#invitation-url").text).path
+
+      get old_path
+      expect(response).to have_http_status(:not_found),
+        "the old link must die the moment a new one is minted"
+      get new_path
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "refuses for a deactivated account — the fresh link would be a dead end" do
+      as_tenant(clinic_a) { invitee.update!(deactivated_at: Time.current) }
+
+      post "/users/#{invitee.id}/regenerate_invitation"
+      expect(response).to redirect_to("http://app.openvisit.ca/users")
+      follow_redirect!
+      expect(response.body).to include("Reactivate the account")
     end
 
     it "refuses once the invitation was accepted — that would mint a sign-in link for a live account" do

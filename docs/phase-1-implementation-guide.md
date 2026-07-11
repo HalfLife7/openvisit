@@ -271,6 +271,12 @@ end
 - **Timezone validation uses `TZInfo::Timezone.all_country_zone_identifiers`, not `all_identifiers`** (§1.2's snippet). The full identifier list legitimately contains legacy fixed-offset zones — `"EST"` is a real IANA identifier — and its contents vary by platform (Debian moved legacy zones to tzdata-legacy; Ubuntu ships them inline), which CI caught as a dev-green/CI-red split on the "rejects EST" spec. Country zones (zone1970.tab) are platform-stable and match the intent: a clinic is a real place in a country.
 - **Blank password on acceptance is refused explicitly:** `has_secure_password` ignores a blank password on update, so without the guard a blank submission would mark the invitation accepted while leaving the random unusable password in place, stranding the account.
 
+### Step 1 review fixes (PR #8 review, 2026-07-10)
+
+- **Regenerating an invitation now revokes the old link first:** the token derives from the password salt, so the old link previously stayed valid until its own 7-day expiry — but regeneration exists precisely for a link that may be in the wrong hands. The action rotates the (still unusable) placeholder password before minting, which kills every prior token.
+- **The TOTP second step re-checks `active?`:** deactivation was enforced at the password step and at resumption but not between them — a user deactivated mid-login could complete the challenge, briefly creating a session and recording a misleading `login.succeeded`. `pending_user` now returns nil for a deactivated account.
+- **Deactivation closes the invitation path too:** a deactivated invitee's link 404s like any bad token, and regenerating an invitation for a deactivated account is refused (reactivate first) — previously the invitee could set a password only to hit the generic sign-in refusal with no explanation.
+
 ---
 
 ## Step 2 — Patients: the first real PHI table

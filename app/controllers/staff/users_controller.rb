@@ -59,6 +59,17 @@ module Staff
         return redirect_to users_path, alert: "That account has already accepted its invitation."
       end
 
+      # Deactivation closes every way in — a deactivated invitee's link
+      # already 404s, so minting a fresh one would be a dead end.
+      unless @user.active?
+        return redirect_to users_path, alert: "Reactivate the account before regenerating its invitation."
+      end
+
+      # Regeneration is for a LOST link — one that may be in the wrong
+      # hands. The token derives from the password salt, so rotating the
+      # (still unusable) placeholder password revokes every prior link.
+      @user.update!(password: SecureRandom.base58(32))
+
       Audit.record(actor: Current.user, action: "user.invited",
         subject: @user, metadata: { role: @user.role, invited_user_id: @user.id, regenerated: true })
       show_invitation_link_for @user
