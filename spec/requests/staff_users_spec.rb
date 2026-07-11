@@ -206,7 +206,18 @@ RSpec.describe "Staff user management", type: :request do
       put token_path, params: { password: "", password_confirmation: "" }
       expect(response.headers["Location"]).to include("/invitations/"),
         "a blank password must re-prompt, not mark the invitation accepted"
+      expect(flash[:alert]).to eq("Enter a password.")
       expect(invitee.reload.invitation_pending?).to be(true)
+    end
+
+    it "re-prompts with the real error on a confirmation mismatch" do
+      token_path = invitation_path_for(invitee).sub("/edit", "")
+      put token_path, params: { password: "chosen-pw-12345", password_confirmation: "different-pw" }
+      expect(response.headers["Location"]).to include("/invitations/")
+      expect(flash[:alert]).to include("Password confirmation"),
+        "the alert must name the actual failure, not a canned message"
+      expect(invitee.reload.invitation_pending?).to be(true)
+      expect(audit_entries("user.invitation_accepted")).to be_empty
     end
 
     it "404s a garbage token" do

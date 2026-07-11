@@ -14,20 +14,26 @@ module Staff
     def update
       # A blank password would "succeed" without changing the digest
       # (has_secure_password ignores blank) and strand the account on its
-      # random unusable password — treat it as a failed attempt.
-      if params[:password].present? &&
-         ActsAsTenant.with_tenant(@user.tenant) {
-           @user.update(params.permit(:password, :password_confirmation)
+      # random unusable password — refuse it before it reaches the model.
+      if params[:password].blank?
+        return redirect_to edit_invitation_path(params[:token]), alert: "Enter a password."
+      end
+
+      # One transaction (with_tenant opens one): the acceptance and its
+      # audit fact commit together, matching the atomicity the admin
+      # actions get from the around_action. Actor = the accepting user.
+      accepted = with_tenant(@user.tenant) do
+        if @user.update(params.permit(:password, :password_confirmation)
                               .merge(invitation_accepted_at: Time.current))
-         }
-        # Actor = the accepting user; explicit tenant context for the audit
-        # write, same wrapping as the login events.
-        with_tenant(@user.tenant) do
           Audit.record(actor: @user, action: "user.invitation_accepted")
+          true
         end
+      end
+
+      if accepted
         redirect_to new_session_path, notice: "Password set — sign in with your new password."
       else
-        redirect_to edit_invitation_path(params[:token]), alert: "Passwords did not match."
+        redirect_to edit_invitation_path(params[:token]), alert: @user.errors.full_messages.to_sentence
       end
     end
 
