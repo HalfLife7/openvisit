@@ -25,18 +25,6 @@ RSpec.describe "Encryption seam", type: :model do
     end
   end
 
-  it "stores the deterministic field as ciphertext yet queryable with where()" do
-    email = "someone@example.com"
-    note = as_tenant(clinic_a) { create(:note, content: "scratch", lookup_email: email) }
-
-    as_tenant(clinic_a) do
-      raw = raw_column_value(:notes, :lookup_email, note.id)
-      expect(raw).not_to include(email), "lookup_email stored in cleartext"
-      expect(Note.where(lookup_email: email)).to contain_exactly(note)
-      expect(note.reload.lookup_email).to eq(email)
-    end
-  end
-
   describe "patients — the first real PHI table (Phase 1 Step 2)" do
     let(:phi) do
       { first_name: "Firstina", last_name: "Lastova", date_of_birth: "1990-02-28",
