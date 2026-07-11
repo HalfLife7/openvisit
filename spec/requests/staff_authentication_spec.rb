@@ -94,8 +94,8 @@ RSpec.describe "Staff authentication", type: :request do
     let(:secret) { as_tenant(clinic_a) { user.totp_credential.secret } }
 
     it "requires the TOTP code after the password, then sees only own-tenant data" do
-      create_note!(clinic_a, content: "alpha-staff-secret")
-      create_note!(clinic_b, content: "bravo-staff-secret")
+      create_patient!(clinic_a, first_name: "Alpha", last_name: "Staffsecret")
+      create_patient!(clinic_b, first_name: "Bravo", last_name: "Staffsecret")
 
       sign_in "staff@clinic-a.test", "pw-123456789"
       expect(response.headers["Location"]).to end_with("/totp_challenge/new"),
@@ -108,10 +108,10 @@ RSpec.describe "Staff authentication", type: :request do
       post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
       expect(response).to redirect_to("http://app.openvisit.ca/")
 
-      follow_redirect!
+      get "/patients"
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("alpha-staff-secret")
-      expect(response.body).not_to include("bravo-staff-secret")
+      expect(response.body).to include("Alpha Staffsecret")
+      expect(response.body).not_to include("Bravo Staffsecret")
     end
 
     it "rejects a wrong TOTP code and stays unauthenticated" do

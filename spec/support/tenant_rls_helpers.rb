@@ -29,8 +29,8 @@ module TenantRlsHelpers
   # The one sanctioned way to plant tenant-owned test data: through the
   # factory, under both layers, as the runtime role — creating data itself
   # exercises what this suite proves.
-  def create_note!(tenant, content:)
-    as_tenant(tenant) { create(:note, content:) }
+  def create_patient!(tenant, **attrs)
+    as_tenant(tenant) { create(:patient, **attrs) }
   end
 
   def current_rls_setting

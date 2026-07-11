@@ -4,17 +4,12 @@
 <h1><%= @current_tenant.name %> — staff</h1>
 <p>Signed in as <%= Current.user.email_address %> (<%= Current.user.role %>)</p>
 
-<ul id="notes">
-  <% @notes.each do |note| %>
-    <li><%= note.content %></li>
+<p>
+  <%= link_to "Patients", patients_path %>
+  <% if Current.user.admin? %>
+    · <%= link_to "Staff", users_path %>
+    · <%= link_to "Locations", locations_path %>
   <% end %>
-</ul>
-
-<% if Current.user.admin? %>
-  <p>
-    <%= link_to "Staff", users_path %> ·
-    <%= link_to "Locations", locations_path %>
-  </p>
-<% end %>
+</p>
 
 <%= button_to "Sign out", session_path, method: :delete %>

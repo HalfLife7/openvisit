@@ -4,19 +4,23 @@ require "rails_helper"
 # proves data cannot cross tenants through the ORM, raw SQL, or writes,
 # and that every layer fails CLOSED (zero rows) or LOUD (raises) — never
 # open. These specs are load-bearing: never weakened, skipped, or disabled.
+#
+# Runs against patients (Phase 1 Step 2) — the Note scratch model these
+# specs grew up on is retired. Raw-SQL assertions compare ids, not
+# contents: encrypted columns hold ciphertext at the SQL layer.
 RSpec.describe "Tenant boundary", type: :model do
   let(:clinic_a) { tenants(:clinic_a) }
   let(:clinic_b) { tenants(:clinic_b) }
-  let!(:note_a) { create_note!(clinic_a, content: "alpha-secret") }
-  let!(:note_b) { create_note!(clinic_b, content: "bravo-secret") }
+  let!(:patient_a) { create_patient!(clinic_a) }
+  let!(:patient_b) { create_patient!(clinic_b) }
 
-  # 1. ORM scoping: with tenant A set, Note.all returns only A's notes.
-  it "ORM: with a tenant set, Note.all returns only that tenant's notes" do
+  # 1. ORM scoping: with tenant A set, Patient.all returns only A's patients.
+  it "ORM: with a tenant set, Patient.all returns only that tenant's patients" do
     as_tenant(clinic_a) do
-      expect(Note.all.ids).to eq([ note_a.id ])
+      expect(Patient.all.ids).to eq([ patient_a.id ])
     end
     as_tenant(clinic_b) do
-      expect(Note.all.ids).to eq([ note_b.id ])
+      expect(Patient.all.ids).to eq([ patient_b.id ])
     end
   end
 
@@ -24,8 +28,8 @@ RSpec.describe "Tenant boundary", type: :model do
   it "raw SQL: RLS filters SELECT to the set tenant's rows" do
     with_rls_tenant(clinic_a) do
       expect(
-        ActiveRecord::Base.connection.select_values("SELECT content FROM notes")
-      ).to eq([ "alpha-secret" ])
+        ActiveRecord::Base.connection.select_values("SELECT id FROM patients")
+      ).to eq([ patient_a.id ])
     end
   end
 
@@ -34,8 +38,8 @@ RSpec.describe "Tenant boundary", type: :model do
     ActsAsTenant.without_tenant do
       with_rls_tenant(clinic_a) do
         expect(
-          ActiveRecord::Base.connection.select_values("SELECT content FROM notes")
-        ).to eq([ "alpha-secret" ])
+          ActiveRecord::Base.connection.select_values("SELECT id FROM patients")
+        ).to eq([ patient_a.id ])
       end
     end
   end
@@ -44,22 +48,22 @@ RSpec.describe "Tenant boundary", type: :model do
   it "fails closed: raw SELECT with no tenant setting returns zero rows" do
     # Sanity: the rows exist — zero-rows below must not be vacuous.
     with_rls_tenant(clinic_a) do
-      expect(ActiveRecord::Base.connection.select_value("SELECT COUNT(*) FROM notes")).to eq(1)
+      expect(ActiveRecord::Base.connection.select_value("SELECT COUNT(*) FROM patients")).to eq(1)
     end
 
     # Gotcha (b) from the guide: verify no leftover setting from data setup.
     # '' reads as NULL through the policy's NULLIF — same fail-closed path.
     expect([ nil, "" ]).to include(current_rls_setting),
       "leftover app.current_tenant setting — this spec would not be exercising the unset path"
-    expect(ActiveRecord::Base.connection.select_value("SELECT COUNT(*) FROM notes")).to eq(0)
-    expect(ActiveRecord::Base.connection.select_values("SELECT content FROM notes")).to be_empty
+    expect(ActiveRecord::Base.connection.select_value("SELECT COUNT(*) FROM patients")).to eq(0)
+    expect(ActiveRecord::Base.connection.select_values("SELECT id FROM patients")).to be_empty
   end
 
   # 5. App layer fail-loud: no tenant set, ORM queries raise.
-  it "fails loud: with no tenant set, Note.all raises" do
+  it "fails loud: with no tenant set, Patient.all raises" do
     expect(ActsAsTenant.current_tenant).to be_nil
-    expect { Note.all.to_a }.to raise_error(ActsAsTenant::Errors::NoTenantSet)
-    expect { Note.count }.to raise_error(ActsAsTenant::Errors::NoTenantSet)
+    expect { Patient.all.to_a }.to raise_error(ActsAsTenant::Errors::NoTenantSet)
+    expect { Patient.count }.to raise_error(ActsAsTenant::Errors::NoTenantSet)
   end
 
   # 6. Write protection: WITH CHECK rejects writes carrying a foreign tenant_id.
@@ -69,8 +73,8 @@ RSpec.describe "Tenant boundary", type: :model do
         # Savepoint so the RLS rejection doesn't poison the spec transaction.
         ActiveRecord::Base.transaction(requires_new: true) do
           ActiveRecord::Base.connection.exec_query(
-            "INSERT INTO notes (tenant_id, content, created_at, updated_at) " \
-            "VALUES ($1, $2, now(), now())", "SQL", [ clinic_b.id, "smuggled" ]
+            "INSERT INTO patients (tenant_id, first_name, last_name, created_at, updated_at) " \
+            "VALUES ($1, $2, $3, now(), now())", "SQL", [ clinic_b.id, "smuggled", "record" ]
           )
         end
       }.to raise_error(ActiveRecord::StatementInvalid, /row-level security/)
@@ -82,8 +86,8 @@ RSpec.describe "Tenant boundary", type: :model do
       expect {
         ActiveRecord::Base.transaction(requires_new: true) do
           ActiveRecord::Base.connection.exec_query(
-            "UPDATE notes SET tenant_id = $1 WHERE id = $2", "SQL",
-            [ clinic_b.id, note_a.id ]
+            "UPDATE patients SET tenant_id = $1 WHERE id = $2", "SQL",
+            [ clinic_b.id, patient_a.id ]
           )
         end
       }.to raise_error(ActiveRecord::StatementInvalid, /row-level security/)
@@ -91,17 +95,12 @@ RSpec.describe "Tenant boundary", type: :model do
       # The row is untouched, still tenant A's.
       expect(
         ActiveRecord::Base.connection.select_value(
-          "SELECT tenant_id FROM notes WHERE id = $1", "SQL", [ note_a.id ]
+          "SELECT tenant_id FROM patients WHERE id = $1", "SQL", [ patient_a.id ]
         )
       ).to eq(clinic_a.id)
     end
   end
 
-  # Factory discipline (guide §6.0): a tenant-owned factory must never
-  # invent a tenant silently — no tenant anywhere means RAISE, not conjure.
-  it "factory discipline: create(:note) with no tenant anywhere raises and creates no tenant" do
-    expect {
-      expect { create(:note) }.to raise_error(ActsAsTenant::Errors::NoTenantSet)
-    }.not_to change(Tenant, :count)
-  end
+  # Factory discipline (guide §6.0) lives with the shared checklist now —
+  # see spec/isolation/patient_isolation_spec.rb.
 end
