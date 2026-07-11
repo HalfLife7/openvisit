@@ -16,18 +16,12 @@ RSpec.describe "Admin two-factor reset", type: :request do
 
   before { host! "app.openvisit.ca" }
 
-  def sign_in_with_totp(user)
-    secret = as_tenant(user.tenant) { user.totp_credential.secret }
-    post "/session", params: { email_address: user.email_address, password: "correct-horse-battery" }
-    post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
-  end
-
   context "as an admin of the same tenant" do
     let!(:admin) do
       as_tenant(clinic_a) { create(:user, :with_totp, role: "admin", email_address: "admin@clinic-a.test") }
     end
 
-    before { sign_in_with_totp(admin) }
+    before { complete_sign_in(admin) }
 
     it "wipes the second factor, terminates sessions, and audits the reset" do
       post "/users/#{target.id}/two_factor_reset"
@@ -68,7 +62,7 @@ RSpec.describe "Admin two-factor reset", type: :request do
       as_tenant(clinic_a) { create(:user, :with_totp, role: "reception", email_address: "reception@clinic-a.test") }
     end
 
-    before { sign_in_with_totp(reception) }
+    before { complete_sign_in(reception) }
 
     it "is forbidden, changes nothing, and audits nothing" do
       post "/users/#{target.id}/two_factor_reset"

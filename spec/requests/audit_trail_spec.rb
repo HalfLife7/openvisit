@@ -8,10 +8,6 @@ RSpec.describe "Audit trail for authentication", type: :request do
 
   before { host! "app.openvisit.ca" }
 
-  def sign_in(email_address, password)
-    post "/session", params: { email_address:, password: }
-  end
-
   def audit_actions
     as_tenant(clinic_a) { AuditEntry.order(:id).pluck(:action) }
   end

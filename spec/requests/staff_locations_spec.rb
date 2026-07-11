@@ -6,16 +6,6 @@ RSpec.describe "Staff location management", type: :request do
 
   before { host! "app.openvisit.ca" }
 
-  def sign_in_as(role, email_address: "#{role}@clinic-a.test")
-    user = as_tenant(clinic_a) do
-      create(:user, :with_totp, email_address:, password: "pw-123456789", role:)
-    end
-    secret = as_tenant(clinic_a) { user.totp_credential.secret }
-    post "/session", params: { email_address:, password: "pw-123456789" }
-    post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
-    user
-  end
-
   describe "authorization" do
     it "redirects practitioner and reception away" do
       sign_in_as "reception"

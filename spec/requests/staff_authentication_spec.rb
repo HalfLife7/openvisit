@@ -6,10 +6,6 @@ RSpec.describe "Staff authentication", type: :request do
 
   before { host! "app.openvisit.ca" }
 
-  def sign_in(email_address, password)
-    post "/session", params: { email_address:, password: }
-  end
-
   describe "unauthenticated access" do
     it "redirects every protected staff page to sign-in (gate: no app. page reachable)" do
       [ "/", "/recovery_codes", "/totp_enrollment/new" ].each do |path|

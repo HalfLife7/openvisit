@@ -8,22 +8,6 @@ RSpec.describe "Staff user management", type: :request do
 
   before { host! "app.openvisit.ca" }
 
-  def sign_in(email_address, password)
-    post "/session", params: { email_address:, password: }
-  end
-
-  # An enrolled admin, signed in through the full two-step flow so the
-  # session is real, not conjured.
-  def sign_in_admin(tenant: clinic_a, email_address: "admin@clinic-a.test")
-    admin = as_tenant(tenant) do
-      create(:user, :with_totp, email_address:, password: "pw-123456789", role: "admin")
-    end
-    secret = as_tenant(tenant) { admin.totp_credential.secret }
-    sign_in email_address, "pw-123456789"
-    post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
-    admin
-  end
-
   def audit_entries(action)
     as_tenant(clinic_a) { AuditEntry.where(action:).order(:id).to_a }
   end
@@ -89,12 +73,7 @@ RSpec.describe "Staff user management", type: :request do
   describe "authorization" do
     it "redirects practitioner and reception away from the users surface" do
       %w[practitioner reception].each do |role|
-        user = as_tenant(clinic_a) do
-          create(:user, :with_totp, email_address: "#{role}@clinic-a.test", password: "pw-123456789", role:)
-        end
-        secret = as_tenant(clinic_a) { user.totp_credential.secret }
-        sign_in user.email_address, "pw-123456789"
-        post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
+        sign_in_as role
 
         get "/users"
         expect(response).to redirect_to("http://app.openvisit.ca/"),
@@ -108,7 +87,7 @@ RSpec.describe "Staff user management", type: :request do
   end
 
   describe "the staff list" do
-    before { sign_in_admin }
+    before { sign_in_as "admin" }
 
     it "lists only the current tenant's users" do
       as_tenant(clinic_a) { create(:user, email_address: "alpha-only@clinic-a.test") }
@@ -123,7 +102,7 @@ RSpec.describe "Staff user management", type: :request do
   end
 
   describe "inviting a user" do
-    before { sign_in_admin }
+    before { sign_in_as "admin" }
 
     def invite(email_address: "invitee@clinic-a.test", role: "reception")
       post "/users", params: { user: { email_address:, role: } }
@@ -167,7 +146,7 @@ RSpec.describe "Staff user management", type: :request do
   end
 
   describe "accepting an invitation" do
-    let!(:admin) { sign_in_admin }
+    let!(:admin) { sign_in_as "admin" }
 
     def invitation_path_for(user)
       "/invitations/#{user.generate_token_for(:invitation)}/edit"
@@ -242,7 +221,7 @@ RSpec.describe "Staff user management", type: :request do
   end
 
   describe "regenerating an invitation" do
-    let!(:admin) { sign_in_admin }
+    let!(:admin) { sign_in_as "admin" }
 
     let(:invitee) do
       post "/users", params: { user: { email_address: "invitee@clinic-a.test", role: "reception" } }
@@ -294,7 +273,7 @@ RSpec.describe "Staff user management", type: :request do
   end
 
   describe "deactivate/reactivate from the staff list" do
-    let!(:admin) { sign_in_admin }
+    let!(:admin) { sign_in_as "admin" }
     let!(:target) do
       as_tenant(clinic_a) { create(:user, email_address: "target@clinic-a.test", password: "pw-123456789") }
     end
@@ -329,7 +308,7 @@ RSpec.describe "Staff user management", type: :request do
   end
 
   describe "the 2FA-reset button's endpoint (wired in the staff list)" do
-    let!(:admin) { sign_in_admin }
+    let!(:admin) { sign_in_as "admin" }
     let!(:target) do
       as_tenant(clinic_a) do
         create(:user, :with_totp, email_address: "target@clinic-a.test", password: "pw-123456789")
