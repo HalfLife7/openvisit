@@ -144,7 +144,8 @@ RSpec.describe "Staff user management", type: :request do
       expect(invitee.invitation_pending?).to be(true)
 
       entry = audit_entries("user.invited").sole
-      expect(entry.metadata).to eq("role" => "reception", "invited_user_id" => invitee.id)
+      expect(entry.subject_id).to eq(invitee.id)
+      expect(entry.metadata).to eq("role" => "reception")
 
       # The link works for the invitee (fresh, unauthenticated context).
       delete "/session"
@@ -305,11 +306,11 @@ RSpec.describe "Staff user management", type: :request do
       expect(response).to redirect_to("http://app.openvisit.ca/users")
       expect(target.reload.active?).to be(false)
       expect(as_tenant(clinic_a) { target.sessions.count }).to eq(0)
-      expect(audit_entries("user.deactivated").sole.metadata).to eq("target_user_id" => target.id)
+      expect(audit_entries("user.deactivated").sole.subject_id).to eq(target.id)
 
       post "/users/#{target.id}/reactivate"
       expect(target.reload.active?).to be(true)
-      expect(audit_entries("user.reactivated").sole.metadata).to eq("target_user_id" => target.id)
+      expect(audit_entries("user.reactivated").sole.subject_id).to eq(target.id)
     end
 
     it "refuses self-deactivation — a tenant with zero active admins is bricked" do

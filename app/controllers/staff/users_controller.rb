@@ -22,8 +22,11 @@ module Staff
       @user.invited_at = Time.current
 
       if @user.save
+        # role is metadata on purpose: it captures the role AT INVITE TIME,
+        # which a later read through the subject cannot. The subject columns
+        # already carry who — no id duplication in metadata.
         Audit.record(actor: Current.user, action: "user.invited",
-          subject: @user, metadata: { role: @user.role, invited_user_id: @user.id })
+          subject: @user, metadata: { role: @user.role })
         show_invitation_link_for @user
       else
         render :new, status: :unprocessable_entity
@@ -40,15 +43,13 @@ module Staff
       @user.update!(deactivated_at: Time.current)
       # Takes effect immediately; resume_session also refuses stragglers.
       @user.sessions.destroy_all
-      Audit.record(actor: Current.user, action: "user.deactivated",
-        subject: @user, metadata: { target_user_id: @user.id })
+      Audit.record(actor: Current.user, action: "user.deactivated", subject: @user)
       redirect_to users_path, notice: "#{@user.email_address} was deactivated."
     end
 
     def reactivate
       @user.update!(deactivated_at: nil)
-      Audit.record(actor: Current.user, action: "user.reactivated",
-        subject: @user, metadata: { target_user_id: @user.id })
+      Audit.record(actor: Current.user, action: "user.reactivated", subject: @user)
       redirect_to users_path, notice: "#{@user.email_address} was reactivated."
     end
 
@@ -71,7 +72,7 @@ module Staff
       @user.update!(password: SecureRandom.base58(32))
 
       Audit.record(actor: Current.user, action: "user.invited",
-        subject: @user, metadata: { role: @user.role, invited_user_id: @user.id, regenerated: true })
+        subject: @user, metadata: { role: @user.role, regenerated: true })
       show_invitation_link_for @user
     end
 
