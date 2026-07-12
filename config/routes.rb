@@ -19,6 +19,11 @@ Rails.application.routes.draw do
       end
       resources :invitations, param: :token, only: %i[ edit update ]
       resources :locations, only: %i[ index new create edit update ]
+      resources :services do
+        # shallow: overrides are created from a service's show page, then
+        # addressed by their own id.
+        resources :practitioner_services, only: %i[ create update destroy ], shallow: true
+      end
       resources :patients do
         member do
           post :restore

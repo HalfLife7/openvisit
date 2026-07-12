@@ -1,0 +1,61 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1><%= @service.name %></h1>
+
+<dl>
+  <dt>Duration</dt>
+  <dd><%= @service.duration_minutes %> minutes</dd>
+  <dt>Buffer</dt>
+  <dd><%= @service.buffer_minutes %> minutes</dd>
+  <dt>Price</dt>
+  <dd><%= @service.price_cents %> cents</dd>
+  <dt>Bookable online</dt>
+  <dd><%= @service.online_bookable? ? "Yes" : "No" %> (not yet active)</dd>
+</dl>
+
+<h2>Practitioner durations and prices</h2>
+<%# Effective values per bookable candidate — the resolution Step 5 will
+    snapshot from at booking time. %>
+<table id="practitioner_overrides">
+  <thead>
+    <tr>
+      <th>Staff</th>
+      <th>Effective duration (min)</th>
+      <th>Effective price (cents)</th>
+      <th>Override</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @candidates.each do |user| %>
+      <% override = @overrides[user.id] %>
+      <tr>
+        <td><%= user.email_address %> (<%= user.role %>)</td>
+        <td><%= @service.duration_minutes_for(user) %></td>
+        <td><%= @service.price_cents_for(user) %></td>
+        <td>
+          <% if override %>
+            <%= form_with model: override, url: practitioner_service_path(override) do |form| %>
+              <%= form.number_field :duration_minutes, placeholder: "duration (min)" %>
+              <%= form.number_field :price_cents, placeholder: "price (cents)" %>
+              <%= form.submit "Update" %>
+            <% end %>
+            <%= button_to "Revert to service default", practitioner_service_path(override), method: :delete %>
+          <% else %>
+            <%= form_with url: service_practitioner_services_path(@service), scope: :practitioner_service do |form| %>
+              <%= form.hidden_field :user_id, value: user.id %>
+              <%= form.number_field :duration_minutes, placeholder: "duration (min)" %>
+              <%= form.number_field :price_cents, placeholder: "price (cents)" %>
+              <%= form.submit "Set override" %>
+            <% end %>
+          <% end %>
+        </td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<p><%= link_to "Edit", edit_service_path(@service) %></p>
+<%= button_to "Retire", service_path(@service), method: :delete %>
+
+<p><%= link_to "Back to services", services_path %></p>
