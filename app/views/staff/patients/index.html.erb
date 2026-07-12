@@ -1,0 +1,18 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Patients</h1>
+
+<%= form_with url: patients_path, method: :get do |form| %>
+  <%= form.text_field :q, value: params[:q], placeholder: "Name or email" %>
+  <%= form.submit "Search" %>
+<% end %>
+
+<ul id="patients">
+  <% @patients.each do |patient| %>
+    <li><%= link_to patient.full_name, patient_path(patient) %></li>
+  <% end %>
+</ul>
+
+<p><%= link_to "New patient", new_patient_path %></p>
+<p><%= link_to "Back to dashboard", staff_root_path %></p>
