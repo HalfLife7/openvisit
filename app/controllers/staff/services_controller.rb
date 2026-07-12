@@ -11,10 +11,7 @@ module Staff
     end
 
     def show
-      # Bookable candidates are admin + practitioner roles (bookability
-      # itself becomes Resource-based in Step 4; the clinic owner is an
-      # admin — decision record). Reception never appears.
-      @candidates = User.active.where(role: %w[ admin practitioner ]).order(:email_address)
+      @candidates = User.booking_candidates.order(:email_address)
       @overrides = @service.practitioner_services.index_by(&:user_id)
     end
 

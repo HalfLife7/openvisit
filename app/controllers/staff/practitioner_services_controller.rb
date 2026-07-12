@@ -7,9 +7,11 @@ module Staff
 
     def create
       @service = Service.active.find(params[:service_id])
-      # Look the user up before building: a foreign user_id must 404 the
-      # same as a foreign service id — a 422 would admit the id exists.
-      user = User.find(create_params[:user_id])
+      # Look the user up before building, scoped to booking_candidates: a
+      # foreign, reception, or deactivated user_id must 404 the same as a
+      # foreign service id — the show page never offers those users, and a
+      # 422 would admit the id exists.
+      user = User.booking_candidates.find(create_params[:user_id])
       @override = @service.practitioner_services.new(create_params.except(:user_id).merge(user:))
       if @override.save
         redirect_to service_path(@service), notice: "Override saved."
@@ -39,7 +41,7 @@ module Staff
     # Failure re-renders the service show page it was submitted from.
     def render_show_with_errors
       flash.now[:alert] = @override.errors.full_messages.to_sentence
-      @candidates = User.active.where(role: %w[ admin practitioner ]).order(:email_address)
+      @candidates = User.booking_candidates.order(:email_address)
       # persisted only — a failed create sits unsaved on the association and
       # must render as the blank per-row form again, not as an edit form.
       @overrides = @service.practitioner_services.select(&:persisted?).index_by(&:user_id)

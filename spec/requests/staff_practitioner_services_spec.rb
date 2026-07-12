@@ -73,6 +73,26 @@ RSpec.describe "Staff practitioner override management", type: :request do
       expect(as_tenant(clinic_a) { PractitionerService.count }).to eq(0)
     end
 
+    # The show page only offers active admin/practitioner users; a crafted
+    # POST must not widen that — an out-of-scope user 404s like a foreign id.
+    it "404s an override create naming a reception user" do
+      reception = as_tenant(clinic_a) { create(:user, tenant: clinic_a, role: "reception") }
+      post "/services/#{service.id}/practitioner_services",
+        params: { practitioner_service: { user_id: reception.id, duration_minutes: 45 } }
+      expect(response).to have_http_status(:not_found)
+      expect(as_tenant(clinic_a) { PractitionerService.count }).to eq(0)
+    end
+
+    it "404s an override create naming a deactivated user" do
+      deactivated = as_tenant(clinic_a) do
+        create(:user, tenant: clinic_a, role: "practitioner", deactivated_at: Time.current)
+      end
+      post "/services/#{service.id}/practitioner_services",
+        params: { practitioner_service: { user_id: deactivated.id, duration_minutes: 45 } }
+      expect(response).to have_http_status(:not_found)
+      expect(as_tenant(clinic_a) { PractitionerService.count }).to eq(0)
+    end
+
     it "404s update and destroy of another tenant's override" do
       foreign_override = as_tenant(clinic_b) do
         create(:practitioner_service, tenant: clinic_b,
