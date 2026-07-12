@@ -1,0 +1,30 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Services</h1>
+
+<table id="services">
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Duration (min)</th>
+      <th>Buffer (min)</th>
+      <th>Price</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @services.each do |service| %>
+      <tr>
+        <td><%= link_to service.name, service_path(service) %></td>
+        <td><%= service.duration_minutes %></td>
+        <td><%= service.buffer_minutes %></td>
+        <td><%= format_cents(service.price_cents) %></td>
+        <td><%= link_to "Edit", edit_service_path(service) %></td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<p><%= link_to "New service", new_service_path %></p>
+<p><%= link_to "Back to dashboard", staff_root_path %></p>

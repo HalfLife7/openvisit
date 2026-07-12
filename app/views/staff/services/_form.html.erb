@@ -1,0 +1,43 @@
+<% if service.errors.any? %>
+  <ul style="color:red">
+    <% service.errors.full_messages.each do |message| %>
+      <li><%= message %></li>
+    <% end %>
+  </ul>
+<% end %>
+
+<%= form_with model: service do |form| %>
+  <%= form.text_field :name, required: true, placeholder: "Name" %><br>
+  <%= form.label :duration_minutes, "Duration (minutes)" %>
+  <%= form.number_field :duration_minutes, required: true %><br>
+  <%= form.label :buffer_minutes, "Buffer (minutes)" %>
+  <%= form.number_field :buffer_minutes %><br>
+  <%# Dollars at the form boundary; DollarField converts to the integer
+      cents the database stores (guide 3 decision). %>
+  <%= form.label :price_dollars, "Price ($)" %>
+  <%= form.number_field :price_dollars, required: true, step: 0.01, min: 0.01 %><br>
+
+  <details>
+    <summary>Advanced (online booking — not yet active)</summary>
+    <%# Everything in here is dormant until Phase 2: stored and resolved,
+        enforced nowhere. Blank override = inherit the clinic default. %>
+    <%= form.check_box :online_bookable %>
+    <%= form.label :online_bookable, "Bookable online (takes effect in a later release)" %><br>
+    <%= form.label :min_lead_time_minutes,
+          "Minimum lead time in minutes — blank = clinic default (#{@current_tenant.min_lead_time_minutes})" %>
+    <%= form.number_field :min_lead_time_minutes %><br>
+    <%= form.label :booking_horizon_days,
+          "Booking horizon in days — blank = clinic default (#{@current_tenant.booking_horizon_days})" %>
+    <%= form.number_field :booking_horizon_days %><br>
+    <%= form.label :cancellation_window_hours,
+          "Cancellation window in hours — blank = clinic default (#{@current_tenant.cancellation_window_hours})" %>
+    <%= form.number_field :cancellation_window_hours %><br>
+    <%= form.label :slot_granularity_minutes,
+          "Slot granularity in minutes — blank = clinic default (#{@current_tenant.slot_granularity_minutes})" %>
+    <%= form.number_field :slot_granularity_minutes %><br>
+  </details>
+
+  <%= form.submit %>
+<% end %>
+
+<p><%= link_to "Back to services", services_path %></p>

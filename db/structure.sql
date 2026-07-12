@@ -143,6 +143,43 @@ ALTER SEQUENCE public.patients_id_seq OWNED BY public.patients.id;
 
 
 --
+-- Name: practitioner_services; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.practitioner_services (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    service_id bigint NOT NULL,
+    duration_minutes integer,
+    price_cents integer,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    tenant_id bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.practitioner_services FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: practitioner_services_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.practitioner_services_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: practitioner_services_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.practitioner_services_id_seq OWNED BY public.practitioner_services.id;
+
+
+--
 -- Name: recovery_codes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -188,6 +225,49 @@ CREATE TABLE public.schema_migrations (
 
 
 --
+-- Name: services; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.services (
+    id bigint NOT NULL,
+    name character varying NOT NULL,
+    duration_minutes integer NOT NULL,
+    buffer_minutes integer DEFAULT 0 NOT NULL,
+    price_cents integer NOT NULL,
+    online_bookable boolean DEFAULT false NOT NULL,
+    min_lead_time_minutes integer,
+    booking_horizon_days integer,
+    cancellation_window_hours integer,
+    slot_granularity_minutes integer,
+    deleted_at timestamp with time zone,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    tenant_id bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.services FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: services_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.services_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: services_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.services_id_seq OWNED BY public.services.id;
+
+
+--
 -- Name: sessions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -229,7 +309,11 @@ CREATE TABLE public.tenants (
     name character varying NOT NULL,
     subdomain character varying NOT NULL,
     created_at timestamp(6) with time zone NOT NULL,
-    updated_at timestamp(6) with time zone NOT NULL
+    updated_at timestamp(6) with time zone NOT NULL,
+    min_lead_time_minutes integer DEFAULT 120 NOT NULL,
+    booking_horizon_days integer DEFAULT 90 NOT NULL,
+    cancellation_window_hours integer DEFAULT 24 NOT NULL,
+    slot_granularity_minutes integer DEFAULT 15 NOT NULL
 );
 
 
@@ -347,10 +431,24 @@ ALTER TABLE ONLY public.patients ALTER COLUMN id SET DEFAULT nextval('public.pat
 
 
 --
+-- Name: practitioner_services id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.practitioner_services ALTER COLUMN id SET DEFAULT nextval('public.practitioner_services_id_seq'::regclass);
+
+
+--
 -- Name: recovery_codes id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.recovery_codes ALTER COLUMN id SET DEFAULT nextval('public.recovery_codes_id_seq'::regclass);
+
+
+--
+-- Name: services id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.services ALTER COLUMN id SET DEFAULT nextval('public.services_id_seq'::regclass);
 
 
 --
@@ -414,6 +512,14 @@ ALTER TABLE ONLY public.patients
 
 
 --
+-- Name: practitioner_services practitioner_services_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.practitioner_services
+    ADD CONSTRAINT practitioner_services_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: recovery_codes recovery_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -427,6 +533,14 @@ ALTER TABLE ONLY public.recovery_codes
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: services services_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.services
+    ADD CONSTRAINT services_pkey PRIMARY KEY (id);
 
 
 --
@@ -483,6 +597,34 @@ CREATE INDEX index_patients_on_tenant_id ON public.patients USING btree (tenant_
 
 
 --
+-- Name: index_practitioner_services_on_service_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_practitioner_services_on_service_id ON public.practitioner_services USING btree (service_id);
+
+
+--
+-- Name: index_practitioner_services_on_tenant_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_practitioner_services_on_tenant_id ON public.practitioner_services USING btree (tenant_id);
+
+
+--
+-- Name: index_practitioner_services_on_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_practitioner_services_on_user_id ON public.practitioner_services USING btree (user_id);
+
+
+--
+-- Name: index_practitioner_services_on_user_id_and_service_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_practitioner_services_on_user_id_and_service_id ON public.practitioner_services USING btree (user_id, service_id);
+
+
+--
 -- Name: index_recovery_codes_on_tenant_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -494,6 +636,13 @@ CREATE INDEX index_recovery_codes_on_tenant_id ON public.recovery_codes USING bt
 --
 
 CREATE INDEX index_recovery_codes_on_user_id ON public.recovery_codes USING btree (user_id);
+
+
+--
+-- Name: index_services_on_tenant_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_services_on_tenant_id ON public.services USING btree (tenant_id);
 
 
 --
@@ -587,6 +736,30 @@ ALTER TABLE ONLY public.locations
 
 
 --
+-- Name: practitioner_services fk_rails_b335130686; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.practitioner_services
+    ADD CONSTRAINT fk_rails_b335130686 FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: services fk_rails_c99dfff855; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.services
+    ADD CONSTRAINT fk_rails_c99dfff855 FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: practitioner_services fk_rails_ca5d8a0d1a; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.practitioner_services
+    ADD CONSTRAINT fk_rails_ca5d8a0d1a FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
 -- Name: patients fk_rails_cca4320096; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -600,6 +773,14 @@ ALTER TABLE ONLY public.patients
 
 ALTER TABLE ONLY public.recovery_codes
     ADD CONSTRAINT fk_rails_cf7d76c04b FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: practitioner_services fk_rails_d2c7e6184d; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.practitioner_services
+    ADD CONSTRAINT fk_rails_d2c7e6184d FOREIGN KEY (service_id) REFERENCES public.services(id);
 
 
 --
@@ -629,10 +810,22 @@ ALTER TABLE public.locations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.patients ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: practitioner_services; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.practitioner_services ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: recovery_codes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.recovery_codes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: services; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.services ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: audit_entries tenant_isolation; Type: POLICY; Schema: public; Owner: -
@@ -656,10 +849,24 @@ CREATE POLICY tenant_isolation ON public.patients USING ((tenant_id = (NULLIF(cu
 
 
 --
+-- Name: practitioner_services tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.practitioner_services USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
+
+
+--
 -- Name: recovery_codes tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY tenant_isolation ON public.recovery_codes USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
+
+
+--
+-- Name: services tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.services USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
 
 
 --
@@ -682,6 +889,9 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260712100200'),
+('20260712100100'),
+('20260712100000'),
 ('20260711051000'),
 ('20260711050000'),
 ('20260710044252'),

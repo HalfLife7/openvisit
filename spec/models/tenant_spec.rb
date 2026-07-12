@@ -39,4 +39,15 @@ RSpec.describe Tenant, type: :model do
       expect(tenant.errors[:subdomain]).to include("is reserved")
     end
   end
+
+  # Booking-rule defaults (Phase 1 Step 3, dormant until Phase 2). Non-null
+  # with clinic-sane defaults — the base layer Service#effective_* falls
+  # through to, which is why none of them may ever be nil.
+  it "gives new tenants non-null booking-rule defaults" do
+    tenant = Tenant.new(name: "Clinic C", subdomain: "clinic-c")
+    expect(tenant.min_lead_time_minutes).to eq(120)
+    expect(tenant.booking_horizon_days).to eq(90)
+    expect(tenant.cancellation_window_hours).to eq(24)
+    expect(tenant.slot_granularity_minutes).to eq(15)
+  end
 end
