@@ -51,14 +51,14 @@ class Appointment < ApplicationRecord
 
   def reschedule!(new_starts_at)
     raise InvalidTransition, "cannot reschedule a #{status} appointment" unless %w[booked arrived].include?(status)
-    # Duration and buffer come from the existing rows, never re-read from the
-    # service — snapshot semantics apply to time as well as price.
-    duration = ends_at - starts_at
-    buffer   = reservations.first.ends_at - ends_at
+    # Everything shifts by the same delta: durations and buffers come from the
+    # existing rows, never re-read from the service — snapshot semantics apply
+    # to time as well as price, and each reservation keeps its own span.
+    delta = new_starts_at - starts_at
     transaction do
-      update!(starts_at: new_starts_at, ends_at: new_starts_at + duration)
+      update!(starts_at: new_starts_at, ends_at: ends_at + delta)
       Reservation.derive do
-        reservations.first.update!(starts_at: new_starts_at, ends_at: new_starts_at + duration + buffer)
+        reservations.each { |r| r.update!(starts_at: r.starts_at + delta, ends_at: r.ends_at + delta) }
       end
     end
   rescue ActiveRecord::StatementInvalid => e

@@ -181,6 +181,27 @@ RSpec.describe Appointment, type: :model do
       end
     end
 
+    it "shifts every reservation by the same delta, each keeping its own buffer" do
+      as_tenant(clinic_a) do
+        appointment = book!(starts_at: at(10)) # reservation 10:00–11:15 (15 min buffer)
+        second_practitioner = create(:user, tenant: clinic_a, role: "practitioner")
+        second_resource = create(:resource, tenant: clinic_a, user: second_practitioner)
+        Reservation.derive do
+          # A second resource held for the same appointment, bufferless — the
+          # multi-resource shape Phase 4 rooms/equipment will use.
+          appointment.reservations.create!(resource: second_resource, starts_at: at(10), ends_at: at(11))
+        end
+
+        appointment.reschedule!(at(13))
+
+        first, second = appointment.reservations.order(:id)
+        expect(first.starts_at).to eq(at(13))
+        expect(first.ends_at).to eq(at(14, 15))
+        expect(second.starts_at).to eq(at(13))
+        expect(second.ends_at).to eq(at(14))
+      end
+    end
+
     it "reschedules an arrived appointment but refuses terminal states" do
       as_tenant(clinic_a) do
         arrived = book!(starts_at: at(10))
