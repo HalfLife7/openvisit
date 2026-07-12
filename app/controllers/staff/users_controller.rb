@@ -4,10 +4,11 @@ module Staff
   # button. Every lookup is tenant-scoped; an id from another tenant 404s.
   class UsersController < BaseController
     before_action :require_admin
-    before_action :set_user, only: %i[ deactivate reactivate regenerate_invitation ]
+    before_action :set_user, only: %i[ deactivate reactivate regenerate_invitation remove_bookable ]
 
     def index
       @users = User.order(:email_address)
+      @resources_by_user = Resource.where.not(user_id: nil).index_by(&:user_id)
     end
 
     def new
@@ -74,6 +75,37 @@ module Staff
       Audit.record(actor: Current.user, action: "user.invited",
         subject: @user, metadata: { role: @user.role, regenerated: true })
       show_invitation_link_for @user
+    end
+
+    # Bookable = having an active practitioner resource (plan §6), toggled
+    # here, never edited as its own CRUD surface. Resources are not patient
+    # data — no Audit.record, same convention as services.
+    def make_bookable
+      # Same eligibility as service overrides: active admin + practitioner
+      # (booking_candidates); out-of-scope ids 404 like foreign ones.
+      user = User.booking_candidates.find(params[:id])
+
+      if (resource = Resource.find_by(user:))
+        # The row survives deactivation — reservations will reference it —
+        # so re-enabling clears the flag on the SAME row (the partial unique
+        # index forbids a second one anyway).
+        resource.update!(deactivated_at: nil)
+      else
+        Resource.create!(kind: "practitioner", user:)
+      end
+      redirect_to users_path, notice: "#{user.email_address} is bookable."
+    end
+
+    # Plain tenant-scoped find, NOT booking_candidates: removing bookability
+    # from a since-deactivated user is cleanup and must stay possible.
+    def remove_bookable
+      resource = Resource.find_by(user: @user)
+      unless resource
+        return redirect_to users_path, alert: "#{@user.email_address} is not bookable."
+      end
+
+      resource.update!(deactivated_at: Time.current)
+      redirect_to users_path, notice: "#{@user.email_address} was removed from booking."
     end
 
     private

@@ -10,11 +10,13 @@
       <th>Role</th>
       <th>Two-factor</th>
       <th>Status</th>
+      <th>Bookable</th>
       <th>Actions</th>
     </tr>
   </thead>
   <tbody>
     <% @users.each do |user| %>
+      <% resource = @resources_by_user[user.id] %>
       <tr>
         <td><%= user.email_address %></td>
         <td><%= user.role %></td>
@@ -22,6 +24,20 @@
         <td>
           <%= user.active? ? "active" : "deactivated" %>
           <%= "(invite pending)" if user.invitation_pending? %>
+        </td>
+        <td>
+          <%# Bookable = an ACTIVE practitioner resource. Unlike the account
+              actions below, the toggle includes yourself — the clinic owner
+              books too. %>
+          <% if resource && resource.deactivated_at.nil? %>
+            yes
+            <%= button_to "Remove from booking", remove_bookable_user_path(user) %>
+          <% else %>
+            no
+            <% if user.booking_candidate? %>
+              <%= button_to "Make bookable", make_bookable_user_path(user) %>
+            <% end %>
+          <% end %>
         </td>
         <td>
           <% if user == Current.user %>
