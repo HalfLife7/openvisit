@@ -5,7 +5,9 @@ module Staff
   # metadata never carries PHI — field names and counts only.
   class PatientsController < BaseController
     before_action :require_admin, only: :restore
-    before_action :set_patient, only: %i[ show edit update destroy restore ]
+    before_action :set_patient, only: :show
+    before_action :set_active_patient, only: %i[ edit update destroy ]
+    before_action :set_deleted_patient, only: :restore
 
     def index
       @patients = roster.first(50)
@@ -60,10 +62,21 @@ module Staff
 
     private
 
-    # No .active here on purpose: show and restore need soft-deleted rows.
-    # The roster and search filter to .active themselves.
+    # Each finder states its action's precondition; out of scope means 404.
+    # show alone spans both states — soft-deleted charts render the removed
+    # banner and the restore button.
     def set_patient
       @patient = Patient.find(params[:id])
+    end
+
+    # Mutations apply only to active patients. This also keeps a re-destroy
+    # from rewriting the deleted_at the audit trail anchors to.
+    def set_active_patient
+      @patient = Patient.active.find(params[:id])
+    end
+
+    def set_deleted_patient
+      @patient = Patient.deleted.find(params[:id])
     end
 
     def roster

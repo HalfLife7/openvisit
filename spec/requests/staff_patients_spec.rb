@@ -181,6 +181,59 @@ RSpec.describe "Staff patient management", type: :request do
     end
   end
 
+  describe "lifecycle state guards" do
+    def soft_deleted_patient_in_clinic_a(**attrs)
+      patient = create_patient_in(clinic_a, **attrs)
+      as_tenant(clinic_a) { patient.soft_delete! }
+      patient
+    end
+
+    it "still shows a soft-deleted chart (the removed banner and restore live there)" do
+      patient = soft_deleted_patient_in_clinic_a(first_name: "Still", last_name: "Visible")
+
+      sign_in_as "reception"
+      get "/patients/#{patient.id}"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Still Visible")
+      expect(response.body).to include("This patient was removed")
+    end
+
+    it "404s edit and update of a soft-deleted patient" do
+      patient = soft_deleted_patient_in_clinic_a(first_name: "Gone", last_name: "Away")
+
+      sign_in_as "reception"
+      get "/patients/#{patient.id}/edit"
+      expect(response).to have_http_status(:not_found)
+
+      patch "/patients/#{patient.id}", params: { patient: { first_name: "Zombie" } }
+      expect(response).to have_http_status(:not_found)
+      expect(as_tenant(clinic_a) { patient.reload.first_name }).to eq("Gone"),
+        "a removed chart must not be editable via direct URL"
+      expect(audit_entries("patient.updated")).to be_empty
+    end
+
+    it "404s destroy of a soft-deleted patient so the original deleted_at survives" do
+      patient = soft_deleted_patient_in_clinic_a
+      original_deleted_at = as_tenant(clinic_a) { patient.reload.deleted_at }
+
+      sign_in_as "reception"
+      delete "/patients/#{patient.id}"
+      expect(response).to have_http_status(:not_found)
+      expect(as_tenant(clinic_a) { patient.reload.deleted_at }).to eq(original_deleted_at),
+        "re-destroying must not rewrite the removal timestamp the audit trail anchors to"
+      expect(audit_entries("patient.soft_deleted")).to be_empty
+    end
+
+    it "404s restore of a patient who was never removed" do
+      patient = create_patient_in(clinic_a)
+
+      sign_in_as "admin"
+      post "/patients/#{patient.id}/restore"
+      expect(response).to have_http_status(:not_found)
+      expect(audit_entries("patient.restored")).to be_empty
+    end
+  end
+
   describe "soft delete and restore" do
     it "destroy soft-deletes (audited); admin restore brings it back (audited)" do
       patient = create_patient_in(clinic_a, first_name: "Del", last_name: "Eted")
