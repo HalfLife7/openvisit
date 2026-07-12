@@ -26,11 +26,14 @@ class User < ApplicationRecord
   # audit trail. Enforced at sign-in AND session resumption.
   scope :active, -> { where(deactivated_at: nil) }
 
-  # Who can carry a per-practitioner service override (Step 3): active
-  # admin + practitioner — the clinic owner is an admin (decision record),
-  # reception never books. Interim until bookability is Resource-based
-  # (Step 4).
+  # Who can carry a per-practitioner service override (Step 3) or be made
+  # bookable (Step 4): active admin + practitioner — the clinic owner is an
+  # admin (decision record), reception never books. Bookability ITSELF is
+  # having an active practitioner Resource; this scope only gates who may
+  # get one.
   scope :booking_candidates, -> { active.where(role: %w[admin practitioner]) }
+
+  def booking_candidate? = active? && (admin? || practitioner?)
 
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   validates :email_address, presence: true

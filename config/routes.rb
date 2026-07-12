@@ -15,6 +15,8 @@ Rails.application.routes.draw do
           post :deactivate
           post :reactivate
           post :regenerate_invitation
+          post :make_bookable
+          post :remove_bookable
         end
       end
       resources :invitations, param: :token, only: %i[ edit update ]

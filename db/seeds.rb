@@ -13,6 +13,13 @@ if Rails.env.development?
         user.password = "password-for-dev"
         user.role = "admin"
       end
+      # A second bookable persona per tenant (Phase 1 Step 4). Created
+      # directly — the invite flow can't run in seeds, and enrollment state
+      # doesn't matter here.
+      User.find_or_create_by!(email_address: "practitioner@#{tenant.subdomain}.test") do |user|
+        user.password = "password-for-dev"
+        user.role = "practitioner"
+      end
     end
   end
 end
@@ -30,6 +37,25 @@ Tenant.find_each do |tenant|
     ActsAsTenant.with_tenant(tenant) do
       Location.find_or_create_by!(name: "Main Clinic") do |location|
         location.time_zone = LOCATION_ZONES.fetch(tenant.subdomain, "America/Toronto")
+      end
+    end
+  end
+end
+
+# Bookability (Phase 1 Step 4): the dev admin and practitioner each carry an
+# active practitioner resource, so the calendar/booking steps have someone to
+# book. resources is RLS'd with FORCE — both tenant layers, same as locations.
+if Rails.env.development?
+  Tenant.find_each do |tenant|
+    ActiveRecord::Base.transaction do
+      ActiveRecord::Base.connection.exec_query(
+        "SELECT set_config('app.current_tenant', $1, true)", "SQL", [ tenant.id.to_s ]
+      )
+      ActsAsTenant.with_tenant(tenant) do
+        %w[admin practitioner].each do |role|
+          user = User.find_by!(email_address: "#{role}@#{tenant.subdomain}.test")
+          Resource.find_or_create_by!(user:) { |resource| resource.kind = "practitioner" }
+        end
       end
     end
   end
