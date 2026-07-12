@@ -321,6 +321,7 @@ CREATE TABLE public.reservations (
     created_at timestamp(6) with time zone NOT NULL,
     updated_at timestamp(6) with time zone NOT NULL,
     tenant_id bigint NOT NULL,
+    appointment_id bigint NOT NULL,
     CONSTRAINT reservation_range_valid CHECK ((ends_at > starts_at)),
     CONSTRAINT reservation_status_valid CHECK (((status)::text = ANY ((ARRAY['booked'::character varying, 'held'::character varying, 'cancelled'::character varying])::text[])))
 );
@@ -925,6 +926,13 @@ CREATE INDEX index_recovery_codes_on_user_id ON public.recovery_codes USING btre
 
 
 --
+-- Name: index_reservations_on_appointment_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reservations_on_appointment_id ON public.reservations USING btree (appointment_id);
+
+
+--
 -- Name: index_reservations_on_resource_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1185,6 +1193,14 @@ ALTER TABLE ONLY public.resources
 
 
 --
+-- Name: reservations fk_rails_dd2c9875ae; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reservations
+    ADD CONSTRAINT fk_rails_dd2c9875ae FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
+
+
+--
 -- Name: appointment_line_items fk_rails_e02d1e688d; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1350,6 +1366,7 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260712160200'),
 ('20260712160100'),
 ('20260712160000'),
 ('20260712150300'),
