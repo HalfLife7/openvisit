@@ -12,10 +12,10 @@
   <%= form.number_field :duration_minutes, required: true %><br>
   <%= form.label :buffer_minutes, "Buffer (minutes)" %>
   <%= form.number_field :buffer_minutes %><br>
-  <%# Cents directly (guide 3 gotcha) — a currency-formatting detour is not
-      this step. %>
-  <%= form.label :price_cents, "Price (in cents)" %>
-  <%= form.number_field :price_cents, required: true %><br>
+  <%# Dollars at the form boundary; DollarField converts to the integer
+      cents the database stores (guide 3 decision). %>
+  <%= form.label :price_dollars, "Price ($)" %>
+  <%= form.number_field :price_dollars, required: true, step: 0.01, min: 0.01 %><br>
 
   <details>
     <summary>Advanced (online booking — not yet active)</summary>

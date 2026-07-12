@@ -57,6 +57,20 @@ RSpec.describe PractitionerService, type: :model do
     expect(build_override(price_cents: -100)).not_to be_valid
   end
 
+  # Dollar form boundary — blank must become nil (= inherit the service
+  # default), never 0, which would mean "free" and fail validation.
+  describe "#price_dollars" do
+    it "converts dollar input to integer cents" do
+      expect(build_override(price_dollars: "75.50").price_cents).to eq(7_550)
+    end
+
+    it "treats blank as nil — inherit the service default" do
+      override = build_override(price_dollars: "")
+      expect(override.price_cents).to be_nil
+      expect(override).to be_valid
+    end
+  end
+
   it "is destroyed with its service" do
     as_tenant(clinic_a) do
       row = create(:practitioner_service, tenant: clinic_a,

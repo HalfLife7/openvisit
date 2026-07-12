@@ -3,9 +3,13 @@
 # No "must be a practitioner" validation — bookability is Resource-based
 # (Step 4) and the clinic owner is an admin (decision record).
 class PractitionerService < ApplicationRecord
+  include DollarField
+
   acts_as_tenant(:tenant)
   belongs_to :user
   belongs_to :service
+
+  dollar_field :price_cents
 
   validates :user_id, uniqueness: { scope: :service_id }
   validates :duration_minutes, :price_cents,

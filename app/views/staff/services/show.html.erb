@@ -9,7 +9,7 @@
   <dt>Buffer</dt>
   <dd><%= @service.buffer_minutes %> minutes</dd>
   <dt>Price</dt>
-  <dd><%= @service.price_cents %> cents</dd>
+  <dd><%= format_cents(@service.price_cents) %></dd>
   <dt>Bookable online</dt>
   <dd><%= @service.online_bookable? ? "Yes" : "No" %> (not yet active)</dd>
 </dl>
@@ -22,7 +22,7 @@
     <tr>
       <th>Staff</th>
       <th>Effective duration (min)</th>
-      <th>Effective price (cents)</th>
+      <th>Effective price</th>
       <th>Override</th>
     </tr>
   </thead>
@@ -32,12 +32,12 @@
       <tr>
         <td><%= user.email_address %> (<%= user.role %>)</td>
         <td><%= @service.duration_minutes_for(user) %></td>
-        <td><%= @service.price_cents_for(user) %></td>
+        <td><%= format_cents(@service.price_cents_for(user)) %></td>
         <td>
           <% if override %>
             <%= form_with model: override, url: practitioner_service_path(override) do |form| %>
               <%= form.number_field :duration_minutes, placeholder: "duration (min)" %>
-              <%= form.number_field :price_cents, placeholder: "price (cents)" %>
+              <%= form.number_field :price_dollars, placeholder: "price ($)", step: 0.01, min: 0.01 %>
               <%= form.submit "Update" %>
             <% end %>
             <%= button_to "Revert to service default", practitioner_service_path(override), method: :delete %>
@@ -45,7 +45,7 @@
             <%= form_with url: service_practitioner_services_path(@service), scope: :practitioner_service do |form| %>
               <%= form.hidden_field :user_id, value: user.id %>
               <%= form.number_field :duration_minutes, placeholder: "duration (min)" %>
-              <%= form.number_field :price_cents, placeholder: "price (cents)" %>
+              <%= form.number_field :price_dollars, placeholder: "price ($)", step: 0.01, min: 0.01 %>
               <%= form.submit "Set override" %>
             <% end %>
           <% end %>

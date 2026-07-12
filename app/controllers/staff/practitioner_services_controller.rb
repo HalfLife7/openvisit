@@ -49,13 +49,13 @@ module Staff
     end
 
     def create_params
-      params.expect(practitioner_service: %i[ user_id duration_minutes price_cents ])
+      params.expect(practitioner_service: %i[ user_id duration_minutes price_dollars ])
     end
 
     # user_id is create-only — moving an override between users is a delete
     # and a re-create, not an edit.
     def update_params
-      params.expect(practitioner_service: %i[ duration_minutes price_cents ])
+      params.expect(practitioner_service: %i[ duration_minutes price_dollars ])
     end
   end
 end

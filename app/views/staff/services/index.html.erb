@@ -9,7 +9,7 @@
       <th>Name</th>
       <th>Duration (min)</th>
       <th>Buffer (min)</th>
-      <th>Price (cents)</th>
+      <th>Price</th>
       <th></th>
     </tr>
   </thead>
@@ -19,7 +19,7 @@
         <td><%= link_to service.name, service_path(service) %></td>
         <td><%= service.duration_minutes %></td>
         <td><%= service.buffer_minutes %></td>
-        <td><%= service.price_cents %></td>
+        <td><%= format_cents(service.price_cents) %></td>
         <td><%= link_to "Edit", edit_service_path(service) %></td>
       </tr>
     <% end %>

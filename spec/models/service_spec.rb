@@ -40,6 +40,37 @@ RSpec.describe Service, type: :model do
     end
   end
 
+  # Form-boundary dollars over the integer-cents column. The column stays
+  # the source of truth; the accessor exists so forms never ask for cents.
+  describe "#price_dollars" do
+    it "converts dollar input to integer cents" do
+      expect(build_service(price_dollars: "50.00").price_cents).to eq(5_000)
+    end
+
+    it "parses decimals exactly — no float drift" do
+      # The classic trap this accessor must not have: (19.99 * 100).to_i == 1998.
+      expect(build_service(price_dollars: "19.99").price_cents).to eq(1_999)
+    end
+
+    it "rounds sub-cent input half-up to whole cents" do
+      expect(build_service(price_dollars: "10.005").price_cents).to eq(1_001)
+    end
+
+    it "treats blank as nil, failing the presence validation" do
+      service = build_service(price_dollars: "")
+      expect(service.price_cents).to be_nil
+      expect(service).not_to be_valid
+    end
+
+    it "treats unparseable input as nil, not zero" do
+      expect(build_service(price_dollars: "abc").price_cents).to be_nil
+    end
+
+    it "reads back the stored cents as dollars" do
+      expect(build_service(price_cents: 7_500).price_dollars).to eq(75)
+    end
+  end
+
   describe ".active" do
     it "excludes soft-deleted services" do
       keep = create_service

@@ -56,7 +56,7 @@ module Staff
     end
 
     def service_params
-      params.expect(service: %i[ name duration_minutes buffer_minutes price_cents
+      params.expect(service: %i[ name duration_minutes buffer_minutes price_dollars
                                  online_bookable min_lead_time_minutes booking_horizon_days
                                  cancellation_window_hours slot_granularity_minutes ])
     end

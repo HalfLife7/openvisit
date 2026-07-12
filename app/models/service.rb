@@ -2,8 +2,12 @@
 # carry no PHI and record no audit events (the Audit.record convention covers
 # patient data only).
 class Service < ApplicationRecord
+  include DollarField
+
   acts_as_tenant(:tenant)
   has_many :practitioner_services, dependent: :destroy
+
+  dollar_field :price_cents
 
   validates :name, presence: true
   validates :duration_minutes, :price_cents, numericality: { greater_than: 0 }

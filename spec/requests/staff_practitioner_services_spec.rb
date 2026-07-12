@@ -24,7 +24,7 @@ RSpec.describe "Staff practitioner override management", type: :request do
 
     it "creates, updates, and destroys an override — destroy reverts to service defaults" do
       post "/services/#{service.id}/practitioner_services",
-        params: { practitioner_service: { user_id: practitioner.id, duration_minutes: 45, price_cents: 7_500 } }
+        params: { practitioner_service: { user_id: practitioner.id, duration_minutes: 45, price_dollars: "75.00" } }
       expect(response).to redirect_to("http://app.openvisit.ca/services/#{service.id}")
 
       override = as_tenant(clinic_a) { PractitionerService.find_by!(user: practitioner, service:) }
@@ -34,7 +34,7 @@ RSpec.describe "Staff practitioner override management", type: :request do
       end
 
       patch "/practitioner_services/#{override.id}",
-        params: { practitioner_service: { duration_minutes: 60, price_cents: "" } }
+        params: { practitioner_service: { duration_minutes: 60, price_dollars: "" } }
       expect(response).to redirect_to("http://app.openvisit.ca/services/#{service.id}")
       as_tenant(clinic_a) do
         expect(service.duration_minutes_for(practitioner)).to eq(60)

@@ -8,7 +8,7 @@ RSpec.describe "Staff service management", type: :request do
 
   def valid_params(**overrides)
     { name: "Initial consult", duration_minutes: 30, buffer_minutes: 5,
-      price_cents: 5_000 }.merge(overrides)
+      price_dollars: "50.00" }.merge(overrides)
   end
 
   describe "authorization" do
@@ -136,7 +136,7 @@ RSpec.describe "Staff service management", type: :request do
       get "/services/#{service.id}"
       expect(response.body).to include("dr.who@clinic-a.test")
       expect(response.body).to include("45")
-      expect(response.body).to include("7500")
+      expect(response.body).to include("$75.00") # effective price renders as currency, not raw cents
       expect(response.body).not_to include("desk@clinic-a.test"),
         "reception is not a bookable candidate — admin and practitioner roles only"
     end
