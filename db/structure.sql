@@ -609,6 +609,14 @@ ALTER TABLE ONLY public.locations
 
 
 --
+-- Name: reservations no_overlapping_reservations; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reservations
+    ADD CONSTRAINT no_overlapping_reservations EXCLUDE USING gist (resource_id WITH =, tstzrange(starts_at, ends_at) WITH &&) WHERE (((status)::text <> 'cancelled'::text));
+
+
+--
 -- Name: patients patients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1111,6 +1119,7 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260712150300'),
 ('20260712150200'),
 ('20260712150100'),
 ('20260712150000'),

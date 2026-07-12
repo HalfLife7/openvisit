@@ -15,7 +15,11 @@ module TenantRlsHelpers
     set_rls_setting(tenant.id.to_s)
     yield
   ensure
-    set_rls_setting(previous)
+    # If the block died mid-savepoint (an expected constraint rejection),
+    # the connection is aborted and no command can run until the savepoint
+    # rolls back — which itself reverts the transaction-local setting. Only
+    # restore by hand on a healthy connection.
+    set_rls_setting(previous) unless transaction_aborted?
   end
 
   # Both isolation layers together, exactly as the request cycle and
@@ -49,6 +53,10 @@ module TenantRlsHelpers
   end
 
   private
+
+  def transaction_aborted?
+    ActiveRecord::Base.connection.raw_connection.transaction_status == PG::PQTRANS_INERROR
+  end
 
   def set_rls_setting(value)
     ActiveRecord::Base.connection.exec_query(
