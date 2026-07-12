@@ -12,6 +12,14 @@ class Appointment < ApplicationRecord
   enum :source, %w[staff online].index_by(&:itself)
 
   class Conflict < StandardError; end
+  class InvalidTransition < StandardError; end
+
+  # Decision record: only `cancelled` frees the reservation. Terminal states
+  # have no exits; `confirmed` arrives with Phase 3 reminders.
+  TRANSITIONS = {
+    "booked"  => %w[arrived completed cancelled no_show],
+    "arrived" => %w[completed cancelled]
+  }.freeze
 
   def practitioner = reservations.first&.resource&.user
 
@@ -40,4 +48,34 @@ class Appointment < ApplicationRecord
     raise Conflict, "time conflicts with an existing booking" if e.cause.is_a?(PG::ExclusionViolation)
     raise
   end
+
+  def reschedule!(new_starts_at)
+    raise InvalidTransition, "cannot reschedule a #{status} appointment" unless %w[booked arrived].include?(status)
+    # Duration and buffer come from the existing rows, never re-read from the
+    # service — snapshot semantics apply to time as well as price.
+    duration = ends_at - starts_at
+    buffer   = reservations.first.ends_at - ends_at
+    transaction do
+      update!(starts_at: new_starts_at, ends_at: new_starts_at + duration)
+      Reservation.derive do
+        reservations.first.update!(starts_at: new_starts_at, ends_at: new_starts_at + duration + buffer)
+      end
+    end
+  rescue ActiveRecord::StatementInvalid => e
+    raise Conflict, "time conflicts with an existing booking" if e.cause.is_a?(PG::ExclusionViolation)
+    raise
+  end
+
+  def transition_to!(new_status)
+    unless TRANSITIONS.fetch(status, []).include?(new_status)
+      raise InvalidTransition, "#{status} → #{new_status}"
+    end
+    transaction do
+      update!(status: new_status)
+      if new_status == "cancelled"
+        Reservation.derive { reservations.each { |r| r.update!(status: "cancelled") } }
+      end
+    end
+  end
+  def cancel! = transition_to!("cancelled")
 end

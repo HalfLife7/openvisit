@@ -128,6 +128,138 @@ RSpec.describe Appointment, type: :model do
     end
   end
 
+  describe "#reschedule!" do
+    it "moves the appointment and its reservation together, buffer intact" do
+      as_tenant(clinic_a) do
+        appointment = book!(starts_at: at(10))
+
+        appointment.reschedule!(at(13))
+
+        expect(appointment.reload.starts_at).to eq(at(13))
+        expect(appointment.ends_at).to eq(at(14))
+        reservation = appointment.reservations.sole
+        expect(reservation.starts_at).to eq(at(13))
+        expect(reservation.ends_at).to eq(at(14, 15))
+      end
+    end
+
+    it "derives duration and buffer from the existing rows, not the service — time snapshots too" do
+      as_tenant(clinic_a) do
+        appointment = book!(starts_at: at(10))
+        service.update!(duration_minutes: 30, buffer_minutes: 0)
+
+        appointment.reschedule!(at(13))
+
+        expect(appointment.reload.ends_at).to eq(at(14))              # still 60 min
+        expect(appointment.reservations.sole.ends_at).to eq(at(14, 15)) # still 15 min buffer
+      end
+    end
+
+    it "reschedules onto a range overlapping itself — the constraint ignores self on UPDATE" do
+      as_tenant(clinic_a) do
+        appointment = book!(starts_at: at(10))
+
+        appointment.reschedule!(at(10, 30))
+
+        expect(appointment.reload.starts_at).to eq(at(10, 30))
+        expect(appointment.reservations.sole.ends_at).to eq(at(11, 45))
+      end
+    end
+
+    it "leaves the times untouched when the new slot conflicts" do
+      as_tenant(clinic_a) do
+        appointment = book!(starts_at: at(10))
+        book!(starts_at: at(13))
+
+        expect_conflict { appointment.reschedule!(at(13)) }
+
+        expect(appointment.reload.starts_at).to eq(at(10))
+        expect(appointment.ends_at).to eq(at(11))
+        reservation = appointment.reservations.sole
+        expect(reservation.starts_at).to eq(at(10))
+        expect(reservation.ends_at).to eq(at(11, 15))
+      end
+    end
+
+    it "reschedules an arrived appointment but refuses terminal states" do
+      as_tenant(clinic_a) do
+        arrived = book!(starts_at: at(10))
+        arrived.transition_to!("arrived")
+        arrived.reschedule!(at(13))
+        expect(arrived.reload.starts_at).to eq(at(13))
+
+        cancelled = book!(starts_at: at(16))
+        cancelled.cancel!
+        expect { cancelled.reschedule!(at(18)) }
+          .to raise_error(Appointment::InvalidTransition, /cannot reschedule a cancelled/)
+      end
+    end
+  end
+
+  describe "#transition_to!" do
+    # How to legally reach each from-state, starting from booked.
+    SETUP_PATH = {
+      "booked" => [], "arrived" => %w[arrived], "completed" => %w[completed],
+      "cancelled" => %w[cancelled], "no_show" => %w[no_show]
+    }.freeze
+
+    ALLOWED = {
+      "booked"  => %w[arrived completed cancelled no_show],
+      "arrived" => %w[completed cancelled]
+    }.freeze
+
+    it "permits exactly the decision-record transitions and refuses everything else" do
+      as_tenant(clinic_a) do
+        slot = 0
+        statuses = Appointment.statuses.keys
+        statuses.each do |from|
+          statuses.each do |to|
+            next if from == to
+
+            # Each pair gets its own appointment in its own slot — 2-hour
+            # spacing keeps the 75-minute reservations from ever colliding.
+            appointment = book!(starts_at: at(8) + (slot += 1) * 2.hours)
+            SETUP_PATH.fetch(from).each { |step| appointment.transition_to!(step) }
+
+            if ALLOWED.fetch(from, []).include?(to)
+              appointment.transition_to!(to)
+              expect(appointment.reload.status).to eq(to)
+            else
+              expect { appointment.transition_to!(to) }
+                .to raise_error(Appointment::InvalidTransition, /#{from} → #{to}/)
+              expect(appointment.reload.status).to eq(from)
+            end
+          end
+        end
+      end
+    end
+
+    it "cancel! frees the slot but keeps the reservation row, cancelled" do
+      as_tenant(clinic_a) do
+        appointment = book!(starts_at: at(10))
+        reservation = appointment.reservations.sole
+
+        appointment.cancel!
+
+        expect(appointment.reload).to be_cancelled
+        expect(reservation.reload).to be_cancelled # the row survives — history
+
+        rebooked = book!(starts_at: at(10))
+        expect(rebooked).to be_persisted
+      end
+    end
+
+    it "no_show and completed keep the slot blocked — only cancelled frees" do
+      as_tenant(clinic_a) do
+        book!(starts_at: at(10)).transition_to!("no_show")
+        expect_conflict { book!(starts_at: at(10)) }
+
+        book!(starts_at: at(13)).transition_to!("completed")
+        expect_conflict { book!(starts_at: at(13)) }
+      end
+    end
+  end
+
   it "exposes exactly the booked | arrived | completed | cancelled | no_show statuses" do
     expect(Appointment.statuses.keys)
       .to contain_exactly("booked", "arrived", "completed", "cancelled", "no_show")
