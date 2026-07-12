@@ -1039,7 +1039,16 @@ eval "$(mise env)"; export KAMAL_REGISTRY_PASSWORD=… POSTGRES_PASSWORD=…
 bin/kamal deploy
 ```
 
-Pre-deploy check: `SELECT COUNT(*) FROM reservations` on the droplet DB is 0 before the Step 5 migration runs there (it contains a `DELETE FROM reservations` guard — expected no-op). Smoke test on production: sign in (TOTP), create a patient, book/reschedule/cancel an appointment on the calendar, verify audit rows, verify the second tenant sees none of it. **Known recorded TODOs that remain open (do not silently absorb them into this step):** droplet two-role mirror (`OPENVISIT_RUNTIME_DB_PASSWORD`, entrypoint-migration decision — Phase 0 deferral) and the staging destination — both are **Phase 2 entry tasks** per the decision record; re-record them in the PR so they can't slip.
+Pre-deploy check: `SELECT COUNT(*) FROM reservations` on the droplet DB is 0 before the Step 5 migration runs there (it contains a `TRUNCATE reservations` guard — expected no-op; TRUNCATE, not DELETE, because FORCE RLS binds the droplet's owning app user and a DELETE with no tenant set would silently match zero rows). Smoke test on production: sign in (TOTP), create a patient, book/reschedule/cancel an appointment on the calendar, verify audit rows, verify the second tenant sees none of it. **Known recorded TODOs that remain open (do not silently absorb them into this step):** droplet two-role mirror (`OPENVISIT_RUNTIME_DB_PASSWORD`, entrypoint-migration decision — Phase 0 deferral) and the staging destination — both are **Phase 2 entry tasks** per the decision record; re-record them in the PR so they can't slip.
+
+### 8.6 Concurrency polish: the deadlock loser gets a `Conflict`, not a 500
+
+Recorded 2026-07-12 from a CI flake on PR #13 (Step 5 review fixes): two transactions inserting *mutually conflicting* reservations inside the same few-millisecond window can each find the other's uncommitted row during the exclusion-constraint check and wait on each other — Postgres then aborts one with `PG::TRDeadlockDetected` instead of the usual `PG::ExclusionViolation`. The "exactly one admitted" invariant holds either way (the loser is rejected), but two things handle the loser wrong today:
+
+- `Appointment.book!`/`reschedule!` rescue only converts `PG::ExclusionViolation` → `Appointment::Conflict`; a deadlock loser surfaces as a raw `ActiveRecord::Deadlocked` (a 500). Extend the rescue to treat `PG::TRDeadlockDetected` the same — the deadlock loser is by definition conflicting, so `Conflict` is the semantically correct answer.
+- The Step 4 true-concurrency spec (`spec/models/reservation_overlap_spec.rb`, "exactly one admitted") expects only `ExclusionViolation` from the losing thread and flakes when the deadlock path wins the race (observed once on CI 2026-07-12; 15/15 green locally, rerun passed). Accept `Deadlocked` as an equally valid rejection for the loser — the invariant under test is "exactly one row admitted", not which error class rejected the other.
+
+TDD note: the deadlock interleaving can't be forced deterministically from spec code, so the model change is covered by asserting the rescue mapping directly (raise a stubbed `Deadlocked` inside the transaction) rather than by reproducing the race. In production traffic this window is vanishingly rare in Phase 1 (staff-only booking) but becomes real once Phase 2 online booking lets patients race for the same freshly-opened slot — land this before Phase 2 entry at the latest.
 
 ### Phase 1 exit checklist
 
@@ -1047,7 +1056,7 @@ Pre-deploy check: `SELECT COUNT(*) FROM reservations` on the droplet DB is 0 bef
 - [ ] Every Phase 1 table via `add_tenant_scoping`, shared isolation example applied, exemption list still `%w[users]`, one breakage drill re-verified this phase
 - [ ] Patient PHI encrypted at rest (verified in psql), deterministic only on `email`, `filter_parameters` covers all new fields, no PHI in logs or audit metadata
 - [ ] Read-auditing live: patient views/searches and calendar views leave audit rows; every appointment mutation audited
-- [ ] Double-booking impossible **by constraint**: adversarial suite incl. concurrency green; buffer semantics proven; only `cancelled` frees a slot
+- [ ] Double-booking impossible **by constraint**: adversarial suite incl. concurrency green; buffer semantics proven; only `cancelled` frees a slot; deadlock loser maps to `Conflict` (§8.6)
 - [ ] Price/duration snapshotted at booking; reservations writable only through derivation
 - [ ] Calendar DST-correct in the location's zone (both transition dates in the spec set)
 - [ ] Staff mgmt: invite via one-time link, deactivation immediate, 2FA-reset button live, admin-only gates enforced
