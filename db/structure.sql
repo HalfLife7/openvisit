@@ -10,6 +10,20 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+--
+-- Name: btree_gist; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION btree_gist; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION btree_gist IS 'support for indexing common datatypes in GiST';
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -213,6 +227,83 @@ CREATE SEQUENCE public.recovery_codes_id_seq
 --
 
 ALTER SEQUENCE public.recovery_codes_id_seq OWNED BY public.recovery_codes.id;
+
+
+--
+-- Name: reservations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reservations (
+    id bigint NOT NULL,
+    resource_id bigint NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    status character varying DEFAULT 'booked'::character varying NOT NULL,
+    expires_at timestamp with time zone,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    tenant_id bigint NOT NULL,
+    CONSTRAINT reservation_range_valid CHECK ((ends_at > starts_at)),
+    CONSTRAINT reservation_status_valid CHECK (((status)::text = ANY ((ARRAY['booked'::character varying, 'held'::character varying, 'cancelled'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.reservations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: reservations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reservations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reservations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reservations_id_seq OWNED BY public.reservations.id;
+
+
+--
+-- Name: resources; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.resources (
+    id bigint NOT NULL,
+    kind character varying NOT NULL,
+    user_id bigint,
+    location_id bigint,
+    deactivated_at timestamp with time zone,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    tenant_id bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.resources FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: resources_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.resources_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: resources_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.resources_id_seq OWNED BY public.resources.id;
 
 
 --
@@ -445,6 +536,20 @@ ALTER TABLE ONLY public.recovery_codes ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: reservations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reservations ALTER COLUMN id SET DEFAULT nextval('public.reservations_id_seq'::regclass);
+
+
+--
+-- Name: resources id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.resources ALTER COLUMN id SET DEFAULT nextval('public.resources_id_seq'::regclass);
+
+
+--
 -- Name: services id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -525,6 +630,22 @@ ALTER TABLE ONLY public.practitioner_services
 
 ALTER TABLE ONLY public.recovery_codes
     ADD CONSTRAINT recovery_codes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reservations reservations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reservations
+    ADD CONSTRAINT reservations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: resources resources_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.resources
+    ADD CONSTRAINT resources_pkey PRIMARY KEY (id);
 
 
 --
@@ -639,6 +760,41 @@ CREATE INDEX index_recovery_codes_on_user_id ON public.recovery_codes USING btre
 
 
 --
+-- Name: index_reservations_on_resource_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reservations_on_resource_id ON public.reservations USING btree (resource_id);
+
+
+--
+-- Name: index_reservations_on_tenant_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reservations_on_tenant_id ON public.reservations USING btree (tenant_id);
+
+
+--
+-- Name: index_resources_on_location_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_resources_on_location_id ON public.resources USING btree (location_id);
+
+
+--
+-- Name: index_resources_on_tenant_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_resources_on_tenant_id ON public.resources USING btree (tenant_id);
+
+
+--
+-- Name: index_resources_on_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_resources_on_user_id ON public.resources USING btree (user_id) WHERE (user_id IS NOT NULL);
+
+
+--
 -- Name: index_services_on_tenant_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -696,6 +852,22 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: reservations fk_rails_13b11538cb; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reservations
+    ADD CONSTRAINT fk_rails_13b11538cb FOREIGN KEY (resource_id) REFERENCES public.resources(id);
+
+
+--
+-- Name: resources fk_rails_250ed64e61; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.resources
+    ADD CONSTRAINT fk_rails_250ed64e61 FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: totp_credentials fk_rails_5cda686716; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -741,6 +913,14 @@ ALTER TABLE ONLY public.locations
 
 ALTER TABLE ONLY public.practitioner_services
     ADD CONSTRAINT fk_rails_b335130686 FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: reservations fk_rails_c7ce6cf0ae; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reservations
+    ADD CONSTRAINT fk_rails_c7ce6cf0ae FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
 --
@@ -792,6 +972,22 @@ ALTER TABLE ONLY public.recovery_codes
 
 
 --
+-- Name: resources fk_rails_dc32a866bd; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.resources
+    ADD CONSTRAINT fk_rails_dc32a866bd FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: resources fk_rails_eb0cde6fb2; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.resources
+    ADD CONSTRAINT fk_rails_eb0cde6fb2 FOREIGN KEY (location_id) REFERENCES public.locations(id);
+
+
+--
 -- Name: audit_entries; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -820,6 +1016,18 @@ ALTER TABLE public.practitioner_services ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.recovery_codes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: reservations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.reservations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: resources; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.resources ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: services; Type: ROW SECURITY; Schema: public; Owner: -
@@ -863,6 +1071,20 @@ CREATE POLICY tenant_isolation ON public.recovery_codes USING ((tenant_id = (NUL
 
 
 --
+-- Name: reservations tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.reservations USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
+
+
+--
+-- Name: resources tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.resources USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
+
+
+--
 -- Name: services tenant_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -889,6 +1111,9 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260712150200'),
+('20260712150100'),
+('20260712150000'),
 ('20260712100200'),
 ('20260712100100'),
 ('20260712100000'),

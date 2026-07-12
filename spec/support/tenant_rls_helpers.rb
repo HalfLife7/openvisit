@@ -33,6 +33,15 @@ module TenantRlsHelpers
     as_tenant(tenant) { create(:patient, **attrs) }
   end
 
+  # The one sanctioned way specs plant reservations. Reservations are DERIVED
+  # from appointments (plan §6); when the derivation path lands in Step 5 it
+  # re-routes THIS helper and no other spec code changes.
+  def create_reservation!(tenant, resource:, starts_at:, ends_at:, status: "booked")
+    as_tenant(tenant) do
+      create(:reservation, tenant:, resource:, starts_at:, ends_at:, status:)
+    end
+  end
+
   def current_rls_setting
     ActiveRecord::Base.connection.select_value(
       "SELECT current_setting('app.current_tenant', true)"
