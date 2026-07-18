@@ -29,6 +29,84 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
+-- Name: appointment_line_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.appointment_line_items (
+    id bigint NOT NULL,
+    appointment_id bigint NOT NULL,
+    service_id bigint NOT NULL,
+    duration_minutes integer NOT NULL,
+    price_cents integer NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    tenant_id bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.appointment_line_items FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: appointment_line_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.appointment_line_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: appointment_line_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.appointment_line_items_id_seq OWNED BY public.appointment_line_items.id;
+
+
+--
+-- Name: appointments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.appointments (
+    id bigint NOT NULL,
+    patient_id bigint NOT NULL,
+    location_id bigint NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    status character varying DEFAULT 'booked'::character varying NOT NULL,
+    source character varying DEFAULT 'staff'::character varying NOT NULL,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    tenant_id bigint NOT NULL,
+    CONSTRAINT appointment_status_valid CHECK (((status)::text = ANY ((ARRAY['booked'::character varying, 'arrived'::character varying, 'completed'::character varying, 'cancelled'::character varying, 'no_show'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.appointments FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: appointments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.appointments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: appointments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.appointments_id_seq OWNED BY public.appointments.id;
+
+
+--
 -- Name: ar_internal_metadata; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -243,6 +321,7 @@ CREATE TABLE public.reservations (
     created_at timestamp(6) with time zone NOT NULL,
     updated_at timestamp(6) with time zone NOT NULL,
     tenant_id bigint NOT NULL,
+    appointment_id bigint NOT NULL,
     CONSTRAINT reservation_range_valid CHECK ((ends_at > starts_at)),
     CONSTRAINT reservation_status_valid CHECK (((status)::text = ANY ((ARRAY['booked'::character varying, 'held'::character varying, 'cancelled'::character varying])::text[])))
 );
@@ -501,6 +580,20 @@ ALTER SEQUENCE public.users_id_seq OWNED BY public.users.id;
 
 
 --
+-- Name: appointment_line_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointment_line_items ALTER COLUMN id SET DEFAULT nextval('public.appointment_line_items_id_seq'::regclass);
+
+
+--
+-- Name: appointments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointments ALTER COLUMN id SET DEFAULT nextval('public.appointments_id_seq'::regclass);
+
+
+--
 -- Name: audit_entries id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -582,6 +675,22 @@ ALTER TABLE ONLY public.totp_credentials ALTER COLUMN id SET DEFAULT nextval('pu
 --
 
 ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);
+
+
+--
+-- Name: appointment_line_items appointment_line_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointment_line_items
+    ADD CONSTRAINT appointment_line_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: appointments appointments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointments
+    ADD CONSTRAINT appointments_pkey PRIMARY KEY (id);
 
 
 --
@@ -705,6 +814,55 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: index_appointment_line_items_on_appointment_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_appointment_line_items_on_appointment_id ON public.appointment_line_items USING btree (appointment_id);
+
+
+--
+-- Name: index_appointment_line_items_on_service_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_appointment_line_items_on_service_id ON public.appointment_line_items USING btree (service_id);
+
+
+--
+-- Name: index_appointment_line_items_on_tenant_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_appointment_line_items_on_tenant_id ON public.appointment_line_items USING btree (tenant_id);
+
+
+--
+-- Name: index_appointments_on_location_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_appointments_on_location_id ON public.appointments USING btree (location_id);
+
+
+--
+-- Name: index_appointments_on_patient_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_appointments_on_patient_id ON public.appointments USING btree (patient_id);
+
+
+--
+-- Name: index_appointments_on_starts_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_appointments_on_starts_at ON public.appointments USING btree (starts_at);
+
+
+--
+-- Name: index_appointments_on_tenant_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_appointments_on_tenant_id ON public.appointments USING btree (tenant_id);
+
+
+--
 -- Name: index_audit_entries_on_tenant_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -765,6 +923,13 @@ CREATE INDEX index_recovery_codes_on_tenant_id ON public.recovery_codes USING bt
 --
 
 CREATE INDEX index_recovery_codes_on_user_id ON public.recovery_codes USING btree (user_id);
+
+
+--
+-- Name: index_reservations_on_appointment_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reservations_on_appointment_id ON public.reservations USING btree (appointment_id);
 
 
 --
@@ -852,6 +1017,14 @@ CREATE UNIQUE INDEX index_users_on_tenant_id_and_email_address ON public.users U
 
 
 --
+-- Name: appointment_line_items fk_rails_0f4ca0c8ec; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointment_line_items
+    ADD CONSTRAINT fk_rails_0f4ca0c8ec FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
 -- Name: users fk_rails_135c8f54b2; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -873,6 +1046,14 @@ ALTER TABLE ONLY public.reservations
 
 ALTER TABLE ONLY public.resources
     ADD CONSTRAINT fk_rails_250ed64e61 FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: appointments fk_rails_3b255e9e8a; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointments
+    ADD CONSTRAINT fk_rails_3b255e9e8a FOREIGN KEY (location_id) REFERENCES public.locations(id);
 
 
 --
@@ -916,11 +1097,27 @@ ALTER TABLE ONLY public.locations
 
 
 --
+-- Name: appointments fk_rails_968f2723bc; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointments
+    ADD CONSTRAINT fk_rails_968f2723bc FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
 -- Name: practitioner_services fk_rails_b335130686; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.practitioner_services
     ADD CONSTRAINT fk_rails_b335130686 FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: appointments fk_rails_c63da04ab4; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointments
+    ADD CONSTRAINT fk_rails_c63da04ab4 FOREIGN KEY (patient_id) REFERENCES public.patients(id);
 
 
 --
@@ -945,6 +1142,14 @@ ALTER TABLE ONLY public.services
 
 ALTER TABLE ONLY public.practitioner_services
     ADD CONSTRAINT fk_rails_ca5d8a0d1a FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: appointment_line_items fk_rails_cc4c007c8b; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointment_line_items
+    ADD CONSTRAINT fk_rails_cc4c007c8b FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
 
 
 --
@@ -988,12 +1193,40 @@ ALTER TABLE ONLY public.resources
 
 
 --
+-- Name: reservations fk_rails_dd2c9875ae; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reservations
+    ADD CONSTRAINT fk_rails_dd2c9875ae FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
+
+
+--
+-- Name: appointment_line_items fk_rails_e02d1e688d; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.appointment_line_items
+    ADD CONSTRAINT fk_rails_e02d1e688d FOREIGN KEY (service_id) REFERENCES public.services(id);
+
+
+--
 -- Name: resources fk_rails_eb0cde6fb2; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.resources
     ADD CONSTRAINT fk_rails_eb0cde6fb2 FOREIGN KEY (location_id) REFERENCES public.locations(id);
 
+
+--
+-- Name: appointment_line_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.appointment_line_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: appointments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.appointments ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: audit_entries; Type: ROW SECURITY; Schema: public; Owner: -
@@ -1042,6 +1275,20 @@ ALTER TABLE public.resources ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.services ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: appointment_line_items tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.appointment_line_items USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
+
+
+--
+-- Name: appointments tenant_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY tenant_isolation ON public.appointments USING ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint)) WITH CHECK ((tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::bigint));
+
 
 --
 -- Name: audit_entries tenant_isolation; Type: POLICY; Schema: public; Owner: -
@@ -1119,6 +1366,9 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20260712160200'),
+('20260712160100'),
+('20260712160000'),
 ('20260712150300'),
 ('20260712150200'),
 ('20260712150100'),

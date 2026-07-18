@@ -72,7 +72,7 @@ RSpec.describe "reservation overlap exclusion constraint", type: :model do
     expect(cancelled).to be_persisted, "a cancelled row must not block the slot"
 
     expect_exclusion_violation do
-      as_tenant(clinic_a) { cancelled.update!(status: "booked") }
+      as_tenant(clinic_a) { Reservation.derive { cancelled.update!(status: "booked") } }
     end
   end
 
@@ -89,11 +89,11 @@ RSpec.describe "reservation overlap exclusion constraint", type: :model do
     mover = create_reservation!(clinic_a, resource:, starts_at: at(12), ends_at: at(13))
 
     expect_exclusion_violation do
-      as_tenant(clinic_a) { mover.update!(starts_at: at(10, 30), ends_at: at(11, 30)) }
+      as_tenant(clinic_a) { Reservation.derive { mover.update!(starts_at: at(10, 30), ends_at: at(11, 30)) } }
     end
 
     # Rescheduling in place: the new range overlaps the row's OWN old range.
-    as_tenant(clinic_a) { base.update!(ends_at: at(11, 30)) }
+    as_tenant(clinic_a) { Reservation.derive { base.update!(ends_at: at(11, 30)) } }
     expect(as_tenant(clinic_a) { base.reload.ends_at }).to eq(at(11, 30))
   end
 end
@@ -107,14 +107,19 @@ RSpec.describe "reservation overlap under concurrency", type: :model do
   self.use_transactional_tests = false
 
   it "admits exactly one of two concurrent overlapping inserts" do
-    tenant = resource = nil
+    tenant = resource = appointment = nil
 
-    # Committed setup, as the runtime role under both tenant layers.
+    # Committed setup, as the runtime role under both tenant layers. One stub
+    # appointment serves both racing inserts — the race under test is on the
+    # reservations exclusion constraint, not the appointment.
     ActiveRecord::Base.transaction do
       tenant = Tenant.create!(name: "Concurrency Probe", subdomain: "concurrency-probe")
       as_tenant(tenant) do
         user = create(:user, tenant:, role: "practitioner")
         resource = create(:resource, tenant:, user:)
+        patient  = create(:patient, tenant:)
+        location = create(:location, tenant:)
+        appointment = create(:appointment, tenant:, patient:, location:)
       end
     end
 
@@ -124,8 +129,8 @@ RSpec.describe "reservation overlap under concurrency", type: :model do
           conn.transaction do
             conn.exec_query("SELECT set_config('app.current_tenant', $1, true)", "SQL", [ tenant.id.to_s ])
             conn.execute(<<~SQL)
-              INSERT INTO reservations (tenant_id, resource_id, starts_at, ends_at, status, created_at, updated_at)
-              VALUES (#{tenant.id}, #{resource.id}, '2026-08-03 14:00Z', '2026-08-03 15:00Z', 'booked', now(), now())
+              INSERT INTO reservations (tenant_id, resource_id, appointment_id, starts_at, ends_at, status, created_at, updated_at)
+              VALUES (#{tenant.id}, #{resource.id}, #{appointment.id}, '2026-08-03 14:00Z', '2026-08-03 15:00Z', 'booked', now(), now())
             SQL
           end
           :ok
@@ -149,6 +154,9 @@ RSpec.describe "reservation overlap under concurrency", type: :model do
           "SELECT set_config('app.current_tenant', $1, true)", "SQL", [ tenant.id.to_s ]
         )
         ActiveRecord::Base.connection.execute("DELETE FROM reservations WHERE tenant_id = #{tenant.id}")
+        ActiveRecord::Base.connection.execute("DELETE FROM appointments WHERE tenant_id = #{tenant.id}")
+        ActiveRecord::Base.connection.execute("DELETE FROM patients WHERE tenant_id = #{tenant.id}")
+        ActiveRecord::Base.connection.execute("DELETE FROM locations WHERE tenant_id = #{tenant.id}")
         ActiveRecord::Base.connection.execute("DELETE FROM resources WHERE tenant_id = #{tenant.id}")
         ActiveRecord::Base.connection.execute("DELETE FROM users WHERE tenant_id = #{tenant.id}")
       end

@@ -37,12 +37,21 @@ module TenantRlsHelpers
     as_tenant(tenant) { create(:patient, **attrs) }
   end
 
-  # The one sanctioned way specs plant reservations. Reservations are DERIVED
-  # from appointments (plan §6); when the derivation path lands in Step 5 it
-  # re-routes THIS helper and no other spec code changes.
-  def create_reservation!(tenant, resource:, starts_at:, ends_at:, status: "booked")
+  # The one sanctioned way specs plant reservations, re-routed through the
+  # Step 5 derivation: reservations are DERIVED from appointments (plan §6),
+  # so each one gets a stub appointment (unless the caller passes one) and
+  # the create runs inside Reservation.derive — the constraint specs' own
+  # semantics stay untouched.
+  def create_reservation!(tenant, resource:, starts_at:, ends_at:, status: "booked", appointment: nil)
     as_tenant(tenant) do
-      create(:reservation, tenant:, resource:, starts_at:, ends_at:, status:)
+      appointment ||= begin
+        patient  = create(:patient, tenant:)
+        location = create(:location, tenant:)
+        create(:appointment, tenant:, patient:, location:, starts_at:, ends_at:)
+      end
+      Reservation.derive do
+        create(:reservation, tenant:, resource:, appointment:, starts_at:, ends_at:, status:)
+      end
     end
   end
 
