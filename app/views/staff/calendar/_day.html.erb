@@ -1,0 +1,25 @@
+<div class="calendar-day" id="day-<%= day.iso8601 %>">
+  <h3><%= day.strftime("%a %Y-%m-%d") %></h3>
+  <div class="day-grid">
+    <% (CalendarHelper::CALENDAR_OPENS_AT_MINUTES...CalendarHelper::CALENDAR_CLOSES_AT_MINUTES)
+         .step(CalendarHelper::SLOT_MINUTES).each_with_index do |minutes, index| %>
+      <div class="slot<%= " hour" if (minutes % 60).zero? %>" style="grid-row: <%= index + 1 %>">
+        <%= format("%02d:%02d", minutes / 60, minutes % 60) if (minutes % 60).zero? %>
+      </div>
+    <% end %>
+    <% reservations.each do |reservation| %>
+      <% appointment = reservation.appointment %>
+      <% local_start = appointment.starts_at.in_time_zone(zone) %>
+      <%# Service-only span (guide 6.3) — the buffer exists on the reservation
+          but is not drawn in Phase 1. %>
+      <% duration = ((appointment.ends_at - appointment.starts_at) / 60).round %>
+      <div class="appointment status-<%= appointment.status %>"
+           style="grid-row: <%= calendar_row(local_start) %> / span <%= calendar_row_span(local_start, duration) %>">
+        <span class="time"><%= local_start.strftime("%H:%M") %></span>
+        <span class="patient"><%= appointment.patient.full_name %></span>
+        <span class="service"><%= appointment.line_items.min_by(&:position)&.service&.name %></span>
+        <span class="badge"><%= appointment.status %></span>
+      </div>
+    <% end %>
+  </div>
+</div>

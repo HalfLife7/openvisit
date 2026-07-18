@@ -31,6 +31,7 @@ Rails.application.routes.draw do
           post :restore
         end
       end
+      get "calendar" => "calendar#show"
       root "dashboard#show", as: :staff_root
     end
   end

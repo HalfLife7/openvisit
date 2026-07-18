@@ -12,6 +12,10 @@ class User < ApplicationRecord
   has_many :sessions, dependent: :destroy
   has_one :totp_credential, dependent: :destroy
   has_many :recovery_codes, dependent: :delete_all
+  # resources carry a partial unique index on user_id (Step 4), so has_one
+  # is honest. No dependent option: deactivation, not deletion, and the
+  # open Step 4 question (deactivating a user's resource) is Step 7's.
+  has_one :resource
 
   enum :role, %w[admin practitioner reception].index_by(&:itself), validate: true
 

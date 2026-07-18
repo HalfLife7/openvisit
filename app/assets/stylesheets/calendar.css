@@ -1,0 +1,68 @@
+/* Staff calendar (guide 6.3): plain CSS grid, one column per civil day.
+   Rows are 15-minute slots from 07:00 to 21:00 local; appointment blocks
+   are positioned by grid-row from CalendarHelper. */
+
+.calendar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.calendar-week .calendar-day {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.calendar-day h3 {
+  font-size: 0.9rem;
+  margin: 0 0 0.25rem;
+  text-align: center;
+}
+
+.day-grid {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr;
+  grid-auto-rows: 1.1rem;
+  border: 1px solid #ccc;
+}
+
+.day-grid .slot {
+  grid-column: 1 / -1;
+  border-top: 1px solid #f0f0f0;
+  font-size: 0.7rem;
+  color: #888;
+  padding-left: 0.25rem;
+}
+
+.day-grid .slot.hour {
+  border-top: 1px solid #ccc;
+}
+
+.day-grid .appointment {
+  grid-column: 2;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.1;
+  padding: 0.1rem 0.25rem;
+  border-radius: 3px;
+  border: 1px solid #4a7ab5;
+  background: #dbe8f8;
+}
+
+.day-grid .appointment span {
+  display: block;
+}
+
+.day-grid .appointment .badge {
+  font-weight: bold;
+}
+
+.day-grid .appointment.status-completed {
+  border-color: #4a9a5b;
+  background: #ddf2e2;
+}
+
+.day-grid .appointment.status-no_show {
+  border-color: #b58a2a;
+  background: #f8eccb;
+}
