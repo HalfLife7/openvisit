@@ -69,7 +69,10 @@ end
 group :test do
   # Use system testing [https://guides.rubyonrails.org/testing.html#system-testing]
   gem "capybara"
-  gem "selenium-webdriver"
+  # Playwright as the Capybara driver (pulls in playwright-ruby-client).
+  # The Node-side Playwright CLI + Chromium are installed by
+  # bin/setup_playwright at the exact version the Ruby client pins.
+  gem "capybara-playwright-driver"
 end
 
 gem "acts_as_tenant", "~> 1.0"
