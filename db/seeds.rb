@@ -128,9 +128,17 @@ if Rails.env.development?
         # abuts their 09:30 (45-minute override) — the back-to-back pairs.
         # Past days complete (one recurring no_show); future days stay booked
         # with a recurring cancellation, so every status is on the calendar.
-        today    = Time.current.in_time_zone(zone).to_date
+        # Every varying choice (patient, no_show, cancelled) derives from the
+        # DATE (day.jd), never from the day's position in the window: the
+        # window moves with the run date, so a position-derived choice would
+        # drift on a later re-run — a reassigned patient breaks the
+        # find_by(patient:, starts_at:) idempotency key (Conflict crash), and
+        # a shifted cancellation parity silently cancels different future
+        # days each run. SEED_TODAY (ISO date) pins the window so the
+        # two-date re-seed drill can prove this without waiting a day.
+        today = ENV["SEED_TODAY"] ? Date.iso8601(ENV["SEED_TODAY"]) : Time.current.in_time_zone(zone).to_date
         weekdays = ((today - 7)..(today + 7)).reject { |d| d.saturday? || d.sunday? }
-        weekdays.each_with_index do |day, day_index|
+        weekdays.each do |day|
           wall = ->(hour, min = 0) { zone.local(day.year, day.month, day.day, hour, min) }
           past = day < today
           base = past ? "completed" : "booked"
@@ -139,13 +147,13 @@ if Rails.env.development?
             [ admin, follow_up, wall.call(10, 15), base ],
             [ admin, extended, wall.call(11), base ],
             [ admin, follow_up, wall.call(14),
-              past ? (day_index.even? ? "no_show" : "completed") : ((day_index % 3).zero? ? "cancelled" : "booked") ],
+              past ? (day.jd.even? ? "no_show" : "completed") : ((day.jd % 3).zero? ? "cancelled" : "booked") ],
             [ practitioner, consult, wall.call(13), base ],
             [ practitioner, follow_up, wall.call(9, 30), base ],
             [ practitioner, follow_up, wall.call(10, 15), base ]
           ]
           slots.each_with_index do |(user, service, starts_at, status), slot_index|
-            seed_appointment!(patient: patients[(day_index + slot_index) % patients.length],
+            seed_appointment!(patient: patients[(day.jd + slot_index) % patients.length],
                               practitioner: user, service:, location:, starts_at:, status:)
           end
         end
