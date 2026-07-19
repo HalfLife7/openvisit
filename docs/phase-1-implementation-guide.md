@@ -939,6 +939,121 @@ Extend `db/seeds.rb` (idempotent, dev-only guard as with users): per tenant — 
 
 ---
 
+## Step 6.5 — Migrate to Playwright (added 2026-07-18, after Step 6 shipped)
+
+**Goal:** replace Selenium with Playwright as the system-spec browser driver via `capybara-playwright-driver` — **keeping Capybara, RSpec, and every existing spec unchanged**. This is a driver swap, not a test rewrite: the Capybara DSL stays, the `driven_by` hook stays, the subdomain/host conventions stay. Landed deliberately *before* Step 7, which writes the phase's real system-spec load — those specs should be born on the driver that will carry them.
+
+**Why (developer decision, 2026-07-18):** Playwright's auto-waiting, event-driven protocol eliminates the classic Selenium flake classes (stale element, element-not-interactable); it is faster (WebSocket/CDP rather than Selenium's HTTP wire protocol); and its Trace Viewer records per-action before/after screenshots, DOM snapshots, and network activity for failed runs. Architectural bonus: Playwright launches its browser locally in the same container as the Rails app, so the dev container drops both the `selenium` sidecar **and** the `--host-resolver-rules` DNS workaround — `*.lvh.me → 127.0.0.1` becomes simply correct, and the dev-container path and CI path collapse into one driver configuration.
+
+**Explicitly rejected:** a rewrite to Playwright Test (the Node runner). It would discard a green suite, split the test stack across two languages, and lose factories, transactional rollback, and `bin/rspec` as the single entry point. Not up for revisiting inside Phase 1.
+
+**TDD note:** this step is the sanctioned exempt category — a pure infrastructure refactor under existing green specs. The two existing system specs (`spec/system/staff_login_spec.rb`, `spec/system/recovery_code_login_spec.rb`) *are* the test; the gate below adds a deliberate-failure drill instead of new specs.
+
+### 6.5.1 Branch: `step/6.5-playwright-migration`
+
+### 6.5.2 Gems
+
+In `group :test`, replace `selenium-webdriver` with:
+
+```ruby
+# Playwright as the Capybara driver (pulls in playwright-ruby-client).
+# The Node-side Playwright CLI + Chromium are installed by bin/setup_playwright
+# at the exact version the Ruby client pins.
+gem "capybara-playwright-driver"
+```
+
+`capybara` stays. Nothing outside `group :test` changes.
+
+### 6.5.3 `bin/setup_playwright` — version-pinned browser install
+
+The Ruby client only speaks to a matching Node-side Playwright; the pin is `Playwright::COMPATIBLE_PLAYWRIGHT_VERSION`. One script owns the install, used by both the devcontainer `postCreateCommand` and CI:
+
+```bash
+#!/usr/bin/env bash
+# Installs the Playwright CLI + Chromium (with OS deps) at the exact version
+# playwright-ruby-client is compatible with. Idempotent / rerunnable.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version="$(bundle exec ruby -e 'require "playwright"; puts Playwright::COMPATIBLE_PLAYWRIGHT_VERSION')"
+npx --yes "playwright@${version}" install chromium --with-deps
+```
+
+(`chmod +x`. The gem is `playwright-ruby-client`, the require is `playwright` — that's not a typo.)
+
+### 6.5.4 Driver registration — `spec/support/capybara.rb` rewritten
+
+The file keeps its name (it still configures Capybara; only the driver inside changes). The two-environment comment block goes away with the two environments:
+
+```ruby
+# System-spec driver: Playwright (via capybara-playwright-driver), replacing
+# Selenium (Step 6.5). The browser runs locally in whatever environment runs
+# the suite — dev container and CI are the same code path, and *.lvh.me's
+# public 127.0.0.1 DNS is correct everywhere. Subdomains still matter:
+# staff specs hit app.lvh.me, public specs hit clinic-*.lvh.me, mirroring
+# production's *.openvisit.ca.
+require "capybara/rspec"
+require "capybara/playwright"
+
+Capybara.server = :puma, { Silent: true }
+Capybara.server_host = "0.0.0.0"
+Capybara.server_port = ENV.fetch("CAPYBARA_SERVER_PORT", 45678).to_i
+Capybara.default_max_wait_time = 5
+
+Capybara.register_driver :openvisit_playwright do |app|
+  Capybara::Playwright::Driver.new(
+    app,
+    # Same pin as bin/setup_playwright — an unpinned `npx playwright` could
+    # resolve a different version than the Ruby client speaks.
+    playwright_cli_executable_path: "npx playwright@#{Playwright::COMPATIBLE_PLAYWRIGHT_VERSION}",
+    browser_type: :chromium,
+    headless: true,
+    viewport: { width: 1400, height: 1400 }
+  )
+end
+```
+
+`SystemUrlHelpers` and the `driven_by` before-hook stay exactly as they are — only the driver symbol changes (`:openvisit_chrome` → `:openvisit_playwright`). As with §1.3, the snippet is a template: verify the exact option names (`viewport` in particular) against the capybara-playwright-driver README at migration time. Note what did **not** carry over: `--no-sandbox` / `--disable-dev-shm-usage` are Selenium-era Chrome args; Playwright manages its own launch flags (Chromium sandbox is off by default) — do not re-add them wholesale.
+
+### 6.5.5 Dev container — sidecar removed
+
+- `.devcontainer/compose.yaml`: delete the `selenium` service and its `depends_on` entry.
+- `.devcontainer/devcontainer.json`: remove `"SELENIUM_HOST": "selenium"` from `containerEnv`; add `"ghcr.io/devcontainers/features/node:1": {}` to `features` (the image has no Node — importmap app); `postCreateCommand` becomes `bin/setup --skip-server && bin/setup_playwright`.
+- `CAPYBARA_SERVER_PORT` stays.
+
+**The developer must rebuild the dev container after this lands** — say so prominently in the PR body.
+
+### 6.5.6 CI — `system-test` job
+
+The runner's implicit Chrome is no longer used; install Playwright's Chromium instead (runners have Node preinstalled), after "Set up Ruby" (the version constant needs the bundle):
+
+```yaml
+- name: Get Playwright version
+  id: playwright-version
+  run: echo "version=$(bundle exec ruby -e 'require "playwright"; puts Playwright::COMPATIBLE_PLAYWRIGHT_VERSION')" >> "$GITHUB_OUTPUT"
+
+- name: Cache Playwright browsers
+  uses: actions/cache@v4
+  with:
+    path: ~/.cache/ms-playwright
+    key: playwright-${{ steps.playwright-version.outputs.version }}
+
+- name: Install Playwright Chromium
+  run: bin/setup_playwright
+```
+
+(The cache saves the browser download; `--with-deps`'s apt install still runs each time — acceptable, it's seconds.) The "Keep screenshots from failed system tests" step is untouched — rspec-rails' failure-screenshot hook goes through the driver's `save_screenshot`, which capybara-playwright-driver implements; the drill below proves it rather than trusting it.
+
+### Gotchas
+
+- **Version skew is the failure mode of this whole setup.** Every invocation path (`bin/setup_playwright`, `playwright_cli_executable_path`) pins `playwright@#{COMPATIBLE_PLAYWRIGHT_VERSION}`; an unpinned `npx playwright` that resolves newer dies at the protocol layer with confusing errors. When Dependabot later bumps `playwright-ruby-client`, the pin moves automatically everywhere — that's the point of deriving it from the constant.
+- `Capybara.default_max_wait_time` still governs waiting (the driver honors it). One knob — don't additionally crank Playwright's own timeouts.
+- Post-swap sweep: `git grep -i selenium` must return only docs/history; `git grep -n "openvisit_chrome"` must return nothing.
+- Debug escape hatch, recorded not built: `page.driver.with_playwright_page { |pw_page| ... }` exposes the raw Playwright page (tracing, `pause`, etc.). Trace Viewer wiring is a later quality-of-life addition, not this step's scope.
+
+**Done when:** full suite green via `bin/rspec` **and** `bin/rspec spec/system` inside the *rebuilt* dev container (no `SELENIUM_HOST` anywhere in the environment); deliberate-failure drill — temporarily break one system-spec assertion → the failure saves a screenshot under `tmp/screenshots` → revert (drill — do not commit); `docker ps` on the Mac shows no `openvisit-selenium-1` container after the rebuild; CI green on both jobs with the system job running Playwright's Chromium; PR body flags the required container rebuild.
+
+---
+
 ## Step 7 — Manual booking flow
 
 **Goal:** staff create, reschedule, cancel, and progress appointments from the calendar. Patient picker backed by Step 2 search, service picker with overrides resolving, conflicts rendered as usable errors, `Audit.record` on every mutation. Deliberately boring — every hard guarantee already exists.
@@ -979,7 +1094,7 @@ The server's zone must not exist in this codebase's vocabulary — every wall-cl
 
 - Request specs per action: happy paths write the right rows **and** the right audit events; conflict create/update re-renders 422 with the message and persists nothing; invalid transition → 422; cancel then rebook same slot succeeds end-to-end at the controller level.
 - Timezone: a booking submitted as `2026-11-01T09:00` local (fall-back day) for the Toronto location stores the correct UTC instant (`14:00Z` — EST after 2 a.m.) — the single highest-value time spec in the phase.
-- System specs (Capybara, both env modes per `spec/support/capybara.rb`): book from an empty calendar slot through patient search to confirmation and see it on the calendar; attempt an overlapping booking and read the conflict error; cancel from `show` and watch the slot free up. Follow the existing system specs' host/driver conventions exactly.
+- System specs (Capybara on the Playwright driver per `spec/support/capybara.rb` — Step 6.5): book from an empty calendar slot through patient search to confirmation and see it on the calendar; attempt an overlapping booking and read the conflict error; cancel from `show` and watch the slot free up. Follow the existing system specs' host/driver conventions exactly.
 - Cross-tenant: booking with another tenant's `patient_id`/`service_id` → 404 (RLS/scoping makes them unfindable — assert the controller surfaces 404, not 500).
 
 ### Gotchas
@@ -989,7 +1104,7 @@ The server's zone must not exist in this codebase's vocabulary — every wall-cl
 - Buttons for transitions must be `button_to` (POST), never links — idempotency and CSRF.
 - Don't let the reschedule form offer practitioner/service edits "for free" — changing those changes price snapshots; cancel-and-rebook keeps the invariant story clean (recorded as deliberate Phase 1 scope).
 
-**Done when:** suite green; system specs pass in the dev container (`SELENIUM_HOST` path) — run and show output; full dev walkthrough: sign in → calendar → book via slot click with patient search → see it render → attempt overlap → clean error → reschedule → mark arrived → completed; every mutation visible in `audit_entries` with PHI-free metadata; CI green (both jobs, system included); PR notes any UX judgment calls.
+**Done when:** suite green; system specs pass in the dev container — run and show output; full dev walkthrough: sign in → calendar → book via slot click with patient search → see it render → attempt overlap → clean error → reschedule → mark arrived → completed; every mutation visible in `audit_entries` with PHI-free metadata; CI green (both jobs, system included); PR notes any UX judgment calls.
 
 ---
 
@@ -1053,7 +1168,7 @@ TDD note: the deadlock interleaving can't be forced deterministically from spec 
 
 ### Phase 1 exit checklist
 
-- [ ] CI green; suite runs as `openvisit_runtime`; system specs green in both env modes
+- [ ] CI green; suite runs as `openvisit_runtime`; system specs green in the dev container and CI (Playwright driver, Step 6.5)
 - [ ] Every Phase 1 table via `add_tenant_scoping`, shared isolation example applied, exemption list still `%w[users]`, one breakage drill re-verified this phase
 - [ ] Patient PHI encrypted at rest (verified in psql), deterministic only on `email`, `filter_parameters` covers all new fields, no PHI in logs or audit metadata
 - [ ] Read-auditing live: patient views/searches and calendar views leave audit rows; every appointment mutation audited
