@@ -6,6 +6,7 @@
 
 <p>
   <%= link_to "Patients", patients_path %>
+  · <%= link_to "Calendar", calendar_path %>
   <% if Current.user.admin? %>
     · <%= link_to "Staff", users_path %>
     · <%= link_to "Locations", locations_path %>

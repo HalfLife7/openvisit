@@ -932,7 +932,8 @@ Extend `db/seeds.rb` (idempotent, dev-only guard as with users): per tenant — 
 - `Date.iso8601(params[:date])` raises on garbage — rescue to a 400/redirect, don't 500.
 - `beginning_of_week` on a `Date` is zone-independent (dates are civil) — fine; it's *times* that need the zone.
 - Never cache `Time.current.in_time_zone(zone).to_date` across a request boundary in tests — use `travel_to` for every date-sensitive spec.
-- Seeds calling `Appointment.book!` will raise `Conflict` if re-run drifts — the idempotency key (skip-if-exists) must check before booking, not rescue after.
+- Seeds calling `Appointment.book!` will raise `Conflict` if re-run drifts — the idempotency key (skip-if-exists) must check before booking, not rescue after. Corollary (learned in review): every varying seed choice (patient, status parity) must be a pure function of the calendar date (e.g. `day.jd`), never of the day's position in the moving `today ± 7` window — position-derived choices drift on any later-dated re-run. `SEED_TODAY=<ISO date>` pins the window for the two-date re-seed drill.
+- Known limitation (accepted for Step 6): appointments outside the 07:00–21:00 band clamp into the grid's edge rows, so a clamped block can visually stack on a real edge-of-day booking in the same cell. Labels stay truthful; only position is clamped. Revisit (off-hours strip or dynamic band) if out-of-hours bookings become a real workflow — same deferred status as buffer-tail rendering.
 
 **Done when:** suite green including all DST specs; dev walkthrough — seeded calendar renders for both tenants' practitioners, day + week, prev/next navigation, and the 2026-03-08 / 2026-11-01 days look right by eye; audit rows accumulate on views; CI green.
 

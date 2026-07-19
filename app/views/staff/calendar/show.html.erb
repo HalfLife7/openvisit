@@ -1,0 +1,37 @@
+<% content_for :title, "Calendar" %>
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Calendar — <%= @practitioner.email_address %></h1>
+<p>All times in <%= @location.time_zone %> (<%= @location.name %>)</p>
+
+<p>
+  <% @practitioners.each do |practitioner| %>
+    <% if practitioner == @practitioner %>
+      <strong><%= practitioner.email_address %></strong>
+    <% else %>
+      <%= link_to practitioner.email_address,
+                  calendar_path(practitioner_id: practitioner.id, date: @date.iso8601, view: @view) %>
+    <% end %>
+  <% end %>
+</p>
+
+<% step = @view == "week" ? 7 : 1 %>
+<p>
+  <%= link_to "‹ Previous", calendar_path(practitioner_id: @practitioner.id, date: (@date - step).iso8601, view: @view) %>
+  <%= link_to "Today", calendar_path(practitioner_id: @practitioner.id, view: @view) %>
+  <%= link_to "Next ›", calendar_path(practitioner_id: @practitioner.id, date: (@date + step).iso8601, view: @view) %>
+  ·
+  <%= link_to "Day", calendar_path(practitioner_id: @practitioner.id, date: @date.iso8601) %>
+  <%= link_to "Week", calendar_path(practitioner_id: @practitioner.id, date: @date.iso8601, view: "week") %>
+</p>
+
+<%= turbo_frame_tag "calendar" do %>
+  <div class="calendar calendar-<%= @view %>">
+    <% @days.each do |day| %>
+      <%= render "day", day:, reservations: @reservations_by_day.fetch(day, []), zone: @zone %>
+    <% end %>
+  </div>
+<% end %>
+
+<p><%= link_to "Back to dashboard", staff_root_path %></p>
