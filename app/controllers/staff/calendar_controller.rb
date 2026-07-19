@@ -6,7 +6,10 @@ module Staff
   class CalendarController < BaseController
     def show
       @location = Location.first! # Phase 1: single-location UI; a location param arrives with multi-location UX
-      @practitioners = User.active.joins(:resource).merge(Resource.active).order(:id)
+      # .practitioner mirrors Appointment.book!'s bookability check — when
+      # non-practitioner resource kinds arrive, their users must not appear
+      # on the calendar roster.
+      @practitioners = User.active.joins(:resource).merge(Resource.active.practitioner).order(:id)
       @practitioner  = @practitioners.find(params[:practitioner_id] || @practitioners.first!.id)
       @view = params[:view] == "week" ? "week" : "day"
       @zone = @location.tz
@@ -15,7 +18,7 @@ module Staff
       @days = @view == "week" ? (@date.beginning_of_week..@date.beginning_of_week + 6).to_a : [ @date ]
       range = @view == "week" ? week_range(@date, @zone) : day_range(@date, @zone)
 
-      resource = Resource.active.find_by!(user: @practitioner)
+      resource = Resource.active.practitioner.find_by!(user: @practitioner)
       reservations = resource.reservations
         .where.not(status: "cancelled")
         .where("starts_at < ? AND ends_at > ?", range.last, range.first)
