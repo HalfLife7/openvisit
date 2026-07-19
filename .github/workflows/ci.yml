@@ -150,6 +150,19 @@ jobs:
         with:
           bundler-cache: true
 
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(bundle exec ruby -e 'require "playwright"; puts Playwright::COMPATIBLE_PLAYWRIGHT_VERSION')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright Chromium
+        run: bin/setup_playwright
+
       - name: Prepare test database (owner role)
         env:
           RAILS_ENV: test
