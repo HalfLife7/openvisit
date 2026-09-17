@@ -1054,6 +1054,43 @@ The runner's implicit Chrome is no longer used; install Playwright's Chromium in
 
 ---
 
+## Step 6.6 — Ruby 3.3.11 → 4.0.6 upgrade
+
+**Goal:** move off Ruby 3.3 (security-maintenance only, EOL ~March 2027) onto the current stable 4.0 series, as a standalone PR between steps — never mixed with feature work. Branch: `chore/ruby-4-0-6`.
+
+### 6.6.1 The version pins — `.ruby-version` is the single source of truth
+
+Exactly three files pin Ruby, and two of them just mirror the first:
+
+- `.ruby-version` — read by mise on the Mac, by RuboCop (no `TargetRubyVersion` is set, deliberately), and by every CI job (`ruby/setup-ruby@v1` with no explicit `ruby-version:` input). Editing this one file repoints all five CI jobs and the Mac toolchain.
+- `Dockerfile` — `ARG RUBY_VERSION`, base `docker.io/library/ruby:$RUBY_VERSION-slim` (production).
+- `.devcontainer/Dockerfile` — `ARG RUBY_VERSION`, base `ghcr.io/rails/devcontainer/images/ruby:$RUBY_VERSION`.
+
+There is no `ruby` directive in the Gemfile and no `RUBY VERSION` section in `Gemfile.lock` — nothing else to touch. `Gemfile.lock` still changes on the first `bundle install`: `BUNDLED WITH` jumps to the Bundler that ships with the new Ruby, and the platform-tagged native gems (`pg`, `nokogiri`, `ffi`) re-resolve.
+
+### 6.6.2 Why 4.0.6, not 4.0.7 (latest at the time)
+
+The Rails devcontainer image lags upstream Ruby releases by a patch or two. Rule: **pin the newest version published in *both* registries** (`docker.io/library/ruby` and `ghcr.io/rails/devcontainer/images/ruby`) so dev, CI, and prod run the identical Ruby. Bumping later is a trivial repeat of this PR — recorded follow-up: go to 4.0.7+ when the devcontainer image publishes it.
+
+### 6.6.3 The Mac needs the upgrade too
+
+Deploys run from the Mac (§8.5), so before any `bin/kamal deploy` after this merges:
+
+```bash
+mise install          # reads the new .ruby-version (libyaml already present per phase-0 setup)
+bundle install        # so the bin/kamal binstub resolves under the new Ruby
+```
+
+### Gotchas
+
+- **First deploy is slow.** The Kamal build cross-compiles amd64 via QEMU on the arm64 Mac and every native gem (`bcrypt`, `bootsnap`, `msgpack`, `nio4r`, `puma`, …) recompiles against the new Ruby ABI; the `-j 1` bootsnap precompile steps are the choke point. This is one-time cost, not a hang.
+- **First suspects if something breaks after the bump,** in order: stale bootsnap cache (`rm -rf tmp/cache/bootsnap*`), then RuboCop/parser needing a floor bump for new-Ruby syntax (`bundle update rubocop-rails-omakase rubocop parser prism`) — surfaces in the `lint` job, not at runtime.
+- The dev container must be rebuilt (VS Code "Rebuild Container"); `postCreateCommand` handles `bundle install` + Playwright browsers.
+
+**Done when:** all three pins agree; full suite green inside the rebuilt container (`bin/rubocop`, `bin/brakeman`, `bin/bundler-audit`, `bin/prepare_test` + `bin/rspec --exclude-pattern "spec/system/**/*_spec.rb"`, `bin/rspec spec/system`); CI green on all five jobs; post-merge deploy from the Mac serves https://openvisit.ca with a working staff login (exercises bcrypt + rotp on the new ABI) and clean `bin/kamal app logs`.
+
+---
+
 ## Step 7 — Manual booking flow
 
 **Goal:** staff create, reschedule, cancel, and progress appointments from the calendar. Patient picker backed by Step 2 search, service picker with overrides resolving, conflicts rendered as usable errors, `Audit.record` on every mutation. Deliberately boring — every hard guarantee already exists.
