@@ -22,9 +22,16 @@ module KeySource
   end
 end
 
-Rails.application.config.active_record.encryption.tap do |enc|
-  keys = KeySource.active_record_encryption
-  enc.primary_key         = keys.primary_key
-  enc.deterministic_key   = keys.deterministic_key
-  enc.key_derivation_salt = keys.key_derivation_salt
+# SECRET_KEY_BASE_DUMMY marks the keyless Docker image build (assets:
+# precompile runs without RAILS_MASTER_KEY by design — .dockerignore
+# excludes config/master.key). No encryption keys can exist there and no
+# encrypted data is touched, so skip configuration entirely. Runtime boot
+# on the server never sets this variable and still fails closed above.
+unless ENV["SECRET_KEY_BASE_DUMMY"]
+  Rails.application.config.active_record.encryption.tap do |enc|
+    keys = KeySource.active_record_encryption
+    enc.primary_key         = keys.primary_key
+    enc.deterministic_key   = keys.deterministic_key
+    enc.key_derivation_salt = keys.key_derivation_salt
+  end
 end
