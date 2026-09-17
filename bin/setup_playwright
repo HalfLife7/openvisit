@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Installs the Playwright CLI + Chromium (with OS deps) at the exact version
+# playwright-ruby-client is compatible with. Idempotent / rerunnable. Used by
+# the devcontainer postCreateCommand and the CI system-test job.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version="$(bundle exec ruby -e 'require "playwright"; puts Playwright::COMPATIBLE_PLAYWRIGHT_VERSION')"
+npx --yes "playwright@${version}" install chromium --with-deps
