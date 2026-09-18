@@ -1,0 +1,44 @@
+<% content_for :title, "New appointment" %>
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+
+<h1>New appointment</h1>
+<p>All times in <%= @location.time_zone %> (<%= @location.name %>)</p>
+
+<%= render "patient_picker", patient: @patient, results: nil, q: nil %>
+
+<%= form_with url: appointments_path, method: :post, id: "booking_form" do %>
+  <p>
+    <label for="appointment_practitioner_id">Practitioner</label><br>
+    <%= select_tag "appointment[practitioner_id]",
+          options_from_collection_for_select(@practitioners, :id, :email_address, @practitioner_id.to_i),
+          id: "appointment_practitioner_id" %>
+  </p>
+
+  <p>
+    <label for="appointment_service_id">Service</label><br>
+    <%= select_tag "appointment[service_id]",
+          options_from_collection_for_select(@services, :id, :name, @service_id.to_i),
+          id: "appointment_service_id" %>
+  </p>
+
+  <% if @service && @practitioner %>
+    <p class="resolved-terms">
+      Duration: <%= @service.duration_minutes_for(@practitioner) %> min ·
+      Price: <%= format_cents(@service.price_cents_for(@practitioner)) %> ·
+      Buffer: <%= @service.buffer_minutes %> min
+    </p>
+  <% end %>
+
+  <p>
+    <label for="appointment_starts_at">Starts at</label><br>
+    <input type="datetime-local" name="appointment[starts_at]" id="appointment_starts_at"
+           value="<%= @starts_at_param %>">
+    <% if @time_error %>
+      <span class="field-error" style="color:red"><%= @time_error %></span>
+    <% end %>
+  </p>
+
+  <p><%= submit_tag "Book appointment" %></p>
+<% end %>
+
+<p><%= link_to "Back to calendar", calendar_path %></p>

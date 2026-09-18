@@ -1,0 +1,48 @@
+<% content_for :title, "Appointment" %>
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Appointment</h1>
+
+<% local_start = @appointment.starts_at.in_time_zone(@zone) %>
+<% local_end   = @appointment.ends_at.in_time_zone(@zone) %>
+
+<p>Status: <span class="badge status-<%= @appointment.status %>"><%= @appointment.status %></span></p>
+<p>Patient: <%= link_to @appointment.patient.full_name, patient_path(@appointment.patient) %></p>
+<p>Practitioner: <%= @appointment.practitioner&.email_address %></p>
+<p>Service: <%= @line&.service&.name %></p>
+<p>
+  When: <%= local_start.strftime("%a %Y-%m-%d %H:%M") %>–<%= local_end.strftime("%H:%M") %>
+  (<%= @appointment.location.time_zone %>)
+</p>
+<%# Snapshots, not live service values — what was booked, at booking's price. %>
+<p class="snapshot">
+  Duration: <%= @line&.duration_minutes %> min ·
+  Price: <%= format_cents(@line&.price_cents) %> ·
+  Buffer: <%= @buffer_minutes %> min
+</p>
+
+<% legal = Appointment::TRANSITIONS.fetch(@appointment.status, []) %>
+<p class="actions">
+  <% if legal.include?("arrived") %>
+    <%= button_to "Arrived", transition_appointment_path(@appointment, to: "arrived") %>
+  <% end %>
+  <% if legal.include?("completed") %>
+    <%= button_to "Completed", transition_appointment_path(@appointment, to: "completed") %>
+  <% end %>
+  <% if legal.include?("no_show") %>
+    <%= button_to "No-show", transition_appointment_path(@appointment, to: "no_show") %>
+  <% end %>
+  <%# booked/arrived are exactly the states reschedule! accepts and the only
+      ones with cancelled as a legal exit. %>
+  <% if legal.include?("cancelled") %>
+    <%= link_to "Reschedule", edit_appointment_path(@appointment) %>
+    <%= button_to "Cancel", cancel_appointment_path(@appointment) %>
+  <% end %>
+</p>
+
+<p>
+  <%= link_to "Back to calendar",
+        calendar_path(date: local_start.to_date.iso8601,
+                      practitioner_id: @appointment.practitioner&.id) %>
+</p>

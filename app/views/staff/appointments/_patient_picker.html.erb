@@ -1,0 +1,29 @@
+<%# The picker frame lives OUTSIDE the booking <form> (nested forms are
+    invalid HTML) — the chosen patient_id still submits with it via the
+    input's form attribute. Links and the search form navigate the frame. %>
+<%= turbo_frame_tag "patient_picker" do %>
+  <% if patient %>
+    <p>
+      Patient: <strong class="picked-patient"><%= patient.full_name %></strong>
+      <%= tag.input type: "hidden", name: "appointment[patient_id]", value: patient.id, form: "booking_form" %>
+    </p>
+  <% else %>
+    <p>No patient selected — search below.</p>
+  <% end %>
+
+  <%= form_with url: patient_picker_appointments_path, method: :get do %>
+    <%= text_field_tag :q, q, placeholder: "Name or email" %>
+    <%= submit_tag "Search patients", name: nil %>
+  <% end %>
+
+  <% if results %>
+    <ul class="picker-results">
+      <% results.each do |result| %>
+        <li><%= link_to result.full_name, patient_picker_appointments_path(patient_id: result.id) %></li>
+      <% end %>
+      <% if results.empty? %>
+        <li>No matching patients.</li>
+      <% end %>
+    </ul>
+  <% end %>
+<% end %>

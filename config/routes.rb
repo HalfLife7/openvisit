@@ -31,6 +31,15 @@ Rails.application.routes.draw do
           post :restore
         end
       end
+      resources :appointments, only: %i[ new create show edit update ] do
+        collection do
+          get :patient_picker
+        end
+        member do
+          post :cancel
+          post :transition
+        end
+      end
       get "calendar" => "calendar#show"
       root "dashboard#show", as: :staff_root
     end

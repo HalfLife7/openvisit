@@ -39,6 +39,12 @@ class User < ApplicationRecord
 
   def booking_candidate? = active? && (admin? || practitioner?)
 
+  # Actually bookable RIGHT NOW: an active user with an active practitioner
+  # resource — the same predicate Appointment.book! enforces. The calendar
+  # roster and the booking form's practitioner select both read this scope so
+  # they can never drift from what book! accepts.
+  scope :bookable, -> { active.joins(:resource).merge(Resource.active.practitioner) }
+
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   validates :email_address, presence: true
   validates_uniqueness_to_tenant :email_address

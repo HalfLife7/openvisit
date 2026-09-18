@@ -6,10 +6,10 @@ module Staff
   class CalendarController < BaseController
     def show
       @location = Location.first! # Phase 1: single-location UI; a location param arrives with multi-location UX
-      # .practitioner mirrors Appointment.book!'s bookability check — when
+      # User.bookable mirrors Appointment.book!'s bookability check — when
       # non-practitioner resource kinds arrive, their users must not appear
       # on the calendar roster.
-      @practitioners = User.active.joins(:resource).merge(Resource.active.practitioner).order(:id)
+      @practitioners = User.bookable.order(:id)
       @practitioner  = @practitioners.find(params[:practitioner_id] || @practitioners.first!.id)
       @view = params[:view] == "week" ? "week" : "day"
       @zone = @location.tz

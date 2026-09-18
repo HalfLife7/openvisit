@@ -3,8 +3,16 @@
   <div class="day-grid">
     <% (CalendarHelper::CALENDAR_OPENS_AT_MINUTES...CalendarHelper::CALENDAR_CLOSES_AT_MINUTES)
          .step(CalendarHelper::SLOT_MINUTES).each_with_index do |minutes, index| %>
+      <% slot_label = format("%02d:%02d", minutes / 60, minutes % 60) %>
       <div class="slot<%= " hour" if (minutes % 60).zero? %>" style="grid-row: <%= index + 1 %>">
-        <%= format("%02d:%02d", minutes / 60, minutes % 60) if (minutes % 60).zero? %>
+        <%# Slot-click booking (guide 7.3): prefills the form via query
+            params. data-turbo-frame="_top" — a full-page navigation, not a
+            calendar-frame swap. %>
+        <%= link_to (minutes % 60).zero? ? slot_label : "·",
+              new_appointment_path(practitioner_id: practitioner.id,
+                                   starts_at: "#{day.iso8601}T#{slot_label}"),
+              class: "slot-book", "aria-label": "Book #{day.iso8601} #{slot_label}",
+              data: { turbo_frame: "_top" } %>
       </div>
     <% end %>
     <% reservations.each do |reservation| %>
@@ -15,10 +23,12 @@
       <% duration = ((appointment.ends_at - appointment.starts_at) / 60).round %>
       <div class="appointment status-<%= appointment.status %>"
            style="grid-row: <%= calendar_row(local_start) %> / span <%= calendar_row_span(local_start, duration) %>">
-        <span class="time"><%= local_start.strftime("%H:%M") %></span>
-        <span class="patient"><%= appointment.patient.full_name %></span>
-        <span class="service"><%= appointment.line_items.min_by(&:position)&.service&.name %></span>
-        <span class="badge"><%= appointment.status %></span>
+        <%= link_to appointment_path(appointment), data: { turbo_frame: "_top" } do %>
+          <span class="time"><%= local_start.strftime("%H:%M") %></span>
+          <span class="patient"><%= appointment.patient.full_name %></span>
+          <span class="service"><%= appointment.line_items.min_by(&:position)&.service&.name %></span>
+          <span class="badge"><%= appointment.status %></span>
+        <% end %>
       </div>
     <% end %>
   </div>

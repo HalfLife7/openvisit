@@ -1,0 +1,27 @@
+<% content_for :title, "Reschedule appointment" %>
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+
+<h1>Reschedule appointment</h1>
+<p>
+  <%= @appointment.patient.full_name %> —
+  <%= @appointment.line_items.min_by(&:position)&.service&.name %>
+  with <%= @appointment.practitioner.email_address %>
+</p>
+<p>All times in <%= @appointment.location.time_zone %> (<%= @appointment.location.name %>)</p>
+<%# Phase 1 scope (guide 7.2): changing practitioner or service changes the
+    price/duration snapshots — to do that, cancel and rebook. %>
+<p><em>To change the practitioner or service, cancel and rebook.</em></p>
+
+<%= form_with url: appointment_path(@appointment), method: :patch do %>
+  <p>
+    <label for="appointment_starts_at">New start</label><br>
+    <input type="datetime-local" name="appointment[starts_at]" id="appointment_starts_at"
+           value="<%= @starts_at_param %>">
+    <% if @time_error %>
+      <span class="field-error" style="color:red"><%= @time_error %></span>
+    <% end %>
+  </p>
+  <p><%= submit_tag "Reschedule" %></p>
+<% end %>
+
+<p><%= link_to "Back to appointment", appointment_path(@appointment) %></p>
