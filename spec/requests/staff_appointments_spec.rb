@@ -82,6 +82,53 @@ RSpec.describe "Staff appointments", type: :request do
     end
   end
 
+  # Guide 8.7: an encumbered ex-practitioner stays reachable on the calendar,
+  # but the booking form's select stays strictly bookable, and their existing
+  # appointments remain fully workable (show/reschedule/cancel) so staff can
+  # resolve the work list.
+  describe "deactivated-but-encumbered practitioners (guide 8.7)" do
+    let(:zone) { ActiveSupport::TimeZone["America/Toronto"] }
+    let(:tomorrow_10am) { zone.parse("#{Date.current + 1} 10:00") }
+    let!(:appointment) do
+      world
+      book!(world, tenant: clinic_a, starts_at: tomorrow_10am)
+    end
+
+    before do
+      as_tenant(clinic_a) do
+        world[:practitioner].update!(deactivated_at: Time.current)
+        world[:practitioner].resource.update!(deactivated_at: Time.current)
+      end
+      sign_in_as "reception"
+    end
+
+    it "never offers them in the booking form's practitioner select" do
+      get "/appointments/new"
+      expect(response.body).not_to include(
+        %(value="#{world[:practitioner].id}">#{world[:practitioner].email_address})
+      ), "encumbered keeps them on the calendar, never on the booking form"
+    end
+
+    it "refuses a crafted create naming them" do
+      post_create(world, starts_at: "#{Date.current + 2}T10:00")
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "keeps their existing appointments workable: show, reschedule, cancel" do
+      get "/appointments/#{appointment.id}"
+      expect(response).to have_http_status(:ok)
+
+      patch "/appointments/#{appointment.id}",
+            params: { appointment: { starts_at: "#{Date.current + 2}T11:00" } }
+      expect(response).to redirect_to("http://app.openvisit.ca/appointments/#{appointment.id}"),
+        "rescheduling resolves conflicts on the work list — it must keep working"
+      expect(appointment.reload.starts_at).to eq(zone.parse("#{Date.current + 2} 11:00"))
+
+      post "/appointments/#{appointment.id}/cancel"
+      expect(appointment.reload.status).to eq("cancelled")
+    end
+  end
+
   describe "POST /appointments (create)" do
     before do
       world

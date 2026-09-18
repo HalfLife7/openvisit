@@ -384,4 +384,70 @@ RSpec.describe "Staff calendar", type: :request do
       expect_appointment("Default Shown", at: "14:00")
     end
   end
+
+  # Guide 8.7: future appointments are kept when a practitioner is
+  # deactivated, so their reservations keep blocking slots until staff
+  # resolves each one — which requires the practitioner stays REACHABLE on
+  # the calendar roster while encumbered (the booking form's select stays
+  # strictly bookable; that's staff_appointments_spec's territory).
+  describe "deactivated-but-encumbered practitioners (guide 8.7)" do
+    let(:zone) { ActiveSupport::TimeZone["America/Toronto"] }
+    let(:tomorrow_10am) { zone.parse("#{Date.current + 1} 10:00") }
+    let!(:world) { build_world(clinic_a, time_zone: "America/Toronto") }
+    let!(:colleague_world) { build_world(clinic_a, time_zone: "America/Toronto") }
+
+    before { sign_in_as "reception" }
+
+    def deactivate_with_cascade!(user)
+      as_tenant(clinic_a) do
+        user.update!(deactivated_at: Time.current)
+        user.resource.update!(deactivated_at: Time.current)
+      end
+    end
+
+    it "keeps an encumbered ex-practitioner on the roster with a working column" do
+      appointment = book!(world, tenant: clinic_a, starts_at: tomorrow_10am,
+                          first_name: "Still", last_name: "Blocking")
+      deactivate_with_cascade!(world[:practitioner])
+
+      # Reachable from a colleague's page…
+      get "/calendar", params: { practitioner_id: colleague_world[:practitioner].id }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(world[:practitioner].email_address),
+        "the roster must keep an encumbered ex-practitioner reachable"
+
+      # …and their own column still renders the appointments needing attention.
+      get_calendar(world, date: (Date.current + 1).iso8601)
+      expect(response).to have_http_status(:ok)
+      expect(block_for("Still Blocking")).to be_present
+
+      expect(appointment.reload.status).to eq("booked")
+    end
+
+    it "drops them from the roster once their last future reservation is resolved" do
+      appointment = book!(world, tenant: clinic_a, starts_at: tomorrow_10am,
+                          first_name: "Last", last_name: "Encumbrance")
+      deactivate_with_cascade!(world[:practitioner])
+
+      as_tenant(clinic_a) { appointment.cancel! }
+
+      get "/calendar", params: { practitioner_id: colleague_world[:practitioner].id }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include(world[:practitioner].email_address),
+        "an unencumbered ex-practitioner has no business on the roster"
+
+      get_calendar(world)
+      expect(response).to have_http_status(:not_found),
+        "their column must stop being addressable once nothing needs attention"
+    end
+
+    it "never rosters a deactivated practitioner whose only reservations are past" do
+      book!(world, tenant: clinic_a, starts_at: zone.parse("#{Date.current - 7} 10:00"),
+            first_name: "Old", last_name: "History")
+      deactivate_with_cascade!(world[:practitioner])
+
+      get "/calendar", params: { practitioner_id: colleague_world[:practitioner].id }
+      expect(response.body).not_to include(world[:practitioner].email_address)
+    end
+  end
 end

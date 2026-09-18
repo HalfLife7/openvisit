@@ -281,6 +281,20 @@ RSpec.describe Appointment, type: :model do
     end
   end
 
+  # Guide 8.7: deactivation cascades to the resource, but the model must not
+  # depend on the cascade — plant the half-state directly (deactivated user,
+  # still-active resource) and book! must refuse at its own entrance.
+  describe "deactivated practitioner half-state (guide 8.7)" do
+    it "refuses to book a deactivated user even when their resource is still active" do
+      as_tenant(clinic_a) do
+        practitioner.update!(deactivated_at: Time.current)
+        expect(resource.reload.deactivated_at).to be_nil, "the half-state must be planted, not cascaded"
+
+        expect { book!(starts_at: at(10)) }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+  end
+
   # Guide 8.6: two racing inserts can deadlock inside the exclusion-constraint
   # check instead of raising ExclusionViolation — the loser is by definition
   # conflicting, so it must surface as Conflict, never a 500. The interleaving

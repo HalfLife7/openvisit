@@ -45,6 +45,21 @@ class User < ApplicationRecord
   # they can never drift from what book! accepts.
   scope :bookable, -> { active.joins(:resource).merge(Resource.active.practitioner) }
 
+  # Still blocking slots: their resource holds a future non-cancelled
+  # reservation. Deliberately does NOT filter on the user's or resource's
+  # active flags — encumbrance is about the reservations, not employment.
+  scope :encumbered, -> {
+    joins(resource: :reservations)
+      .where.not(reservations: { status: "cancelled" })
+      .where(reservations: { ends_at: Time.current.. })
+  }
+
+  # The calendar roster (guide 8.7): bookable, OR deactivated-but-encumbered
+  # — future appointments are KEPT on deactivation, so the ex-practitioner
+  # must stay reachable until staff resolves each one. The booking form's
+  # select stays strictly bookable.
+  scope :calendar_roster, -> { where(id: bookable.select(:id)).or(where(id: encumbered.select(:id))) }
+
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   validates :email_address, presence: true
   validates_uniqueness_to_tenant :email_address
