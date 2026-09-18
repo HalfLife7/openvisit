@@ -1205,6 +1205,17 @@ Recorded 2026-07-12 from a CI flake on PR #13 (Step 5 review fixes): two transac
 
 TDD note: the deadlock interleaving can't be forced deterministically from spec code, so the model change is covered by asserting the rescue mapping directly (raise a stubbed `Deadlocked` inside the transaction) rather than by reproducing the race. In production traffic this window is vanishingly rare in Phase 1 (staff-only booking) but becomes real once Phase 2 online booking lets patients race for the same freshly-opened slot — land this before Phase 2 entry at the latest.
 
+### 8.7 Deactivation → resource cascade (decision recorded 2026-09-17, open since Step 4)
+
+**Decision (developer-approved, don't re-litigate):** deactivating a user is one act — "this person no longer works here" — so it also deactivates their practitioner resource. Independent switches were rejected: they leave a trap where `users.deactivated_at` and `resources.deactivated_at` disagree, and `Appointment.book!`'s guard reads only the resource's flag (`Resource.active.practitioner.find_by!`), so a deactivated user with a stale-active resource is still bookable at the model layer today (the controllers cover for it via `User.bookable` — the model must not depend on that).
+
+Deliver in this step:
+
+- `Staff::UsersController#deactivate` also sets the user's resource `deactivated_at` (when they have one), in the same transaction as the session destroy. **Reactivate does NOT auto-restore bookability** — the admin re-grants it explicitly via the existing "Make bookable" button (safer default: returning staff don't silently reappear on the booking form).
+- Belt and suspenders in `book!`: merge `User.active` into the resource lookup (one line) so the model-layer entrance refuses a deactivated user even if a cascade bug ever reintroduces the half-state. Regression spec at the model layer: plant the half-state directly (deactivated user, still-active resource) and assert `book!` refuses.
+- **Future appointments are kept, not auto-cancelled** (my call, recorded here — flag in the Step 8 PR for review): auto-cancel is destructive and loses the rebooking work list; Phase 3 owns patient notification. Their reservations keep blocking slots until staff resolves each one, which requires they stay *reachable*: the calendar roster must include practitioners who still have future non-cancelled reservations even when no longer bookable (roster scope becomes `bookable OR has future non-cancelled reservations`; the booking form's practitioner select stays strictly `User.bookable`). The deactivation flash reports the count of future appointments needing attention.
+- Specs: cascade sets both flags atomically; reactivate leaves the resource deactivated; deactivated-but-encumbered practitioner still renders a calendar column (and their appointments' show/reschedule/cancel keep working); they never appear in the booking form select; roster drops them once their last future reservation is resolved.
+
 ### Phase 1 exit checklist
 
 - [ ] CI green; suite runs as `openvisit_runtime`; system specs green in the dev container and CI (Playwright driver, Step 6.5)
@@ -1214,11 +1225,11 @@ TDD note: the deadlock interleaving can't be forced deterministically from spec 
 - [ ] Double-booking impossible **by constraint**: adversarial suite incl. concurrency green; buffer semantics proven; only `cancelled` frees a slot; deadlock loser maps to `Conflict` (§8.6)
 - [ ] Price/duration snapshotted at booking; reservations writable only through derivation
 - [ ] Calendar DST-correct in the location's zone (both transition dates in the spec set)
-- [ ] Staff mgmt: invite via one-time link, deactivation immediate, 2FA-reset button live, admin-only gates enforced
+- [ ] Staff mgmt: invite via one-time link, deactivation immediate **and cascading to the resource** (§8.7, future appointments kept + reachable), 2FA-reset button live, admin-only gates enforced
 - [ ] Sessions: 30 min idle / 12 h absolute, spec'd
 - [ ] `Note` scratch model fully retired
 - [ ] Deployed to the droplet; smoke test passed; demo seeds presentable
-- [ ] Phase 2 entry TODOs re-recorded: staging destination, droplet two-role mirror, wildcard TLS (from Phase 0)
+- [ ] Phase 2 entry TODOs re-recorded: staging destination, droplet two-role mirror, wildcard TLS (from Phase 0), buffer-tail rendering on the calendar (deferred from Step 6/7 — cosmetic only, the constraint already enforces buffers; land it with Phase 2's availability rendering, which must reason about buffer spans anyway)
 - [ ] No secrets in Git history
 
 When every box is checked, Phase 1 is complete: the scheduling core exists, its guarantees are database-enforced and continuously verified, and Phase 2 (public booking + availability computation) builds on a calendar that is already correct.
