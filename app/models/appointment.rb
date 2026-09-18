@@ -32,7 +32,11 @@ class Appointment < ApplicationRecord
     ends_at  = starts_at + duration.minutes
 
     appointment = nil
-    transaction do
+    # requires_new: callers (the booking controller's around_action) may
+    # already hold a transaction. A conflict must roll back only THIS
+    # savepoint — a plain nested block would join and poison the outer
+    # transaction, making the rescue-and-re-render below it impossible.
+    transaction(requires_new: true) do
       appointment = create!(patient:, location:, starts_at:, ends_at:)
       appointment.line_items.create!(service:, duration_minutes: duration, price_cents: price, position: 0)
       Reservation.derive do
@@ -55,7 +59,9 @@ class Appointment < ApplicationRecord
     # existing rows, never re-read from the service — snapshot semantics apply
     # to time as well as price, and each reservation keeps its own span.
     delta = new_starts_at - starts_at
-    transaction do
+    # requires_new: same reason as book! — the conflict must abort a
+    # savepoint, not the caller's transaction.
+    transaction(requires_new: true) do
       update!(starts_at: new_starts_at, ends_at: ends_at + delta)
       Reservation.derive do
         reservations.each { |r| r.update!(starts_at: r.starts_at + delta, ends_at: r.ends_at + delta) }

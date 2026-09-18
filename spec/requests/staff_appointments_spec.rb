@@ -159,7 +159,9 @@ RSpec.describe "Staff appointments", type: :request do
       # The form re-renders intact — the submitted time survives.
       expect(response.body).to include('value="2026-07-15T14:30"')
       expect(appointments.length).to eq(1)
-      expect(audit_entries("appointment.created").length).to eq(1)
+      # The setup booking went through the model layer (no actor, no audit);
+      # the failed POST must not add an entry either.
+      expect(audit_entries("appointment.created")).to be_empty
     end
 
     it "re-renders 422 when the time is blank or unparseable, persisting nothing" do
