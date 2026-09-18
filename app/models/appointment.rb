@@ -49,7 +49,7 @@ class Appointment < ApplicationRecord
     end
     appointment
   rescue ActiveRecord::StatementInvalid => e
-    raise Conflict, "time conflicts with an existing booking" if e.cause.is_a?(PG::ExclusionViolation)
+    raise Conflict, "time conflicts with an existing booking" if conflict?(e)
     raise
   end
 
@@ -68,8 +68,16 @@ class Appointment < ApplicationRecord
       end
     end
   rescue ActiveRecord::StatementInvalid => e
-    raise Conflict, "time conflicts with an existing booking" if e.cause.is_a?(PG::ExclusionViolation)
+    raise Conflict, "time conflicts with an existing booking" if self.class.conflict?(e)
     raise
+  end
+
+  # Guide 8.6: two racing inserts can each find the other's uncommitted row
+  # during the exclusion-constraint check and deadlock — Postgres rejects the
+  # loser with TRDeadlockDetected instead of ExclusionViolation. The loser is
+  # by definition conflicting, so both reject as Conflict, never a 500.
+  def self.conflict?(error)
+    error.is_a?(ActiveRecord::Deadlocked) || error.cause.is_a?(PG::ExclusionViolation)
   end
 
   def transition_to!(new_status)

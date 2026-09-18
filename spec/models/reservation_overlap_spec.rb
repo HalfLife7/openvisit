@@ -135,7 +135,12 @@ RSpec.describe "reservation overlap under concurrency", type: :model do
           end
           :ok
         rescue ActiveRecord::StatementInvalid => e
-          raise unless e.cause.is_a?(PG::ExclusionViolation)
+          # Guide 8.6: the loser is usually rejected with ExclusionViolation,
+          # but when both inserts land inside the same few-millisecond window
+          # each can find the other's uncommitted row and deadlock — the
+          # invariant under test is "exactly one admitted", not which error
+          # class rejected the other (observed once on CI, 2026-07-12).
+          raise unless e.cause.is_a?(PG::ExclusionViolation) || e.cause.is_a?(PG::TRDeadlockDetected)
           :conflict
         end
       end
