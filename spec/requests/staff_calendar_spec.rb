@@ -256,6 +256,54 @@ RSpec.describe "Staff calendar", type: :request do
     end
   end
 
+  describe "booking links (Step 7)" do
+    let(:world) { build_world(clinic_a, time_zone: "America/Toronto") }
+
+    before do
+      world
+      sign_in_as "reception"
+    end
+
+    it "links every slot to the booking form prefilled with that slot's local time and practitioner" do
+      get_calendar(world, date: "2026-07-15")
+
+      links = Nokogiri::HTML(response.body).css(".slot a")
+      expect(links.length).to eq(CalendarHelper::CALENDAR_ROWS)
+
+      first = URI.parse(links.first["href"])
+      expect(first.path).to eq("/appointments/new")
+      expect(Rack::Utils.parse_query(first.query)).to eq(
+        "practitioner_id" => world[:practitioner].id.to_s,
+        "starts_at" => "2026-07-15T07:00"
+      )
+      last = Rack::Utils.parse_query(URI.parse(links.last["href"]).query)
+      expect(last["starts_at"]).to eq("2026-07-15T20:45")
+    end
+
+    it "links each appointment block to its appointment page" do
+      appointment = book!(world, tenant: clinic_a, starts_at: Time.utc(2026, 7, 15, 18),
+                          first_name: "Linka", last_name: "Block")
+
+      get_calendar(world, date: "2026-07-15")
+
+      link = block_for("Linka Block").css("a").first
+      expect(link).to be_present, "the appointment block must link to its show page"
+      expect(link["href"]).to eq("/appointments/#{appointment.id}")
+    end
+
+    it "escapes the calendar turbo frame — booking links navigate the full page" do
+      book!(world, tenant: clinic_a, starts_at: Time.utc(2026, 7, 15, 18),
+            first_name: "Framed", last_name: "Escape")
+      get_calendar(world, date: "2026-07-15")
+
+      doc = Nokogiri::HTML(response.body)
+      (doc.css(".slot a") + block_for("Framed Escape").css("a")).each do |link|
+        expect(link["data-turbo-frame"]).to eq("_top"),
+          "#{link['href']} would navigate inside the calendar frame"
+      end
+    end
+  end
+
   describe "audit trail" do
     let(:world) { build_world(clinic_a, time_zone: "America/Toronto") }
 

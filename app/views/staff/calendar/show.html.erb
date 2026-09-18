@@ -29,7 +29,8 @@
 <%= turbo_frame_tag "calendar" do %>
   <div class="calendar calendar-<%= @view %>">
     <% @days.each do |day| %>
-      <%= render "day", day:, reservations: @reservations_by_day.fetch(day, []), zone: @zone %>
+      <%= render "day", day:, reservations: @reservations_by_day.fetch(day, []),
+                        zone: @zone, practitioner: @practitioner %>
     <% end %>
   </div>
 <% end %>
