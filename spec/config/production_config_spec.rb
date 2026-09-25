@@ -4,7 +4,7 @@ require "open3"
 # production.rb only loads under RAILS_ENV=production, so these specs boot it
 # in a child process (keyless, as the Docker image build does) and push
 # requests through the real middleware stack — no server, no database.
-RSpec.describe "Production SSL config" do
+RSpec.describe "Production config" do
   PROBE = <<~RUBY
     require "json"
     app = Rails.application
@@ -13,7 +13,8 @@ RSpec.describe "Production SSL config" do
     puts JSON.dump(
       "https_status" => https.status,
       "hsts" => https.headers["strict-transport-security"],
-      "http_status" => http.status
+      "http_status" => http.status,
+      "mailer_url_options" => ActionMailer::Base.default_url_options
     )
   RUBY
 
@@ -45,5 +46,10 @@ RSpec.describe "Production SSL config" do
   # would fail the deploy.
   it "serves the plain-HTTP /up health check without redirecting" do
     expect(probe["http_status"]).to eq(200)
+  end
+
+  # Mailer links (password reset) must land on the staff portal over HTTPS.
+  it "builds mailer links on the production staff host" do
+    expect(probe["mailer_url_options"]).to include("host" => "app.openvisit.ca", "protocol" => "https")
   end
 end
