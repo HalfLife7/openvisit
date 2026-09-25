@@ -25,13 +25,22 @@ Rails.application.configure do
   config.active_storage.service = :local
 
   # Assume all access to the app is happening through a SSL-terminating reverse proxy.
-  # config.assume_ssl = true
+  # kamal-proxy terminates TLS (deploy.yml proxy.ssl). This also keeps
+  # force_ssl from redirecting kamal's plain-HTTP /up health check.
+  config.assume_ssl = true
 
   # Force all access to the app over SSL, use Strict-Transport-Security, and use secure cookies.
-  # config.force_ssl = true
+  # Required before the staff portal serves sign-in: the session cookie must
+  # carry Secure. (With assume_ssl on, the HTTP->HTTPS redirect itself comes
+  # from kamal-proxy, not from Rails.)
+  config.force_ssl = true
 
-  # Skip http-to-https redirect for the default health check endpoint.
-  # config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/up" } } }
+  # HSTS covers only the host that sent it. Wildcard DNS points every
+  # *.openvisit.ca at the droplet, but kamal-proxy holds certificates only
+  # for the hosts in deploy.yml — includeSubDomains would make browsers
+  # hard-fail every other subdomain for two years, irrevocably. Remove this
+  # line once wildcard TLS covers every subdomain (Phase 2 entry task).
+  config.ssl_options = { hsts: { subdomains: false } }
 
   # Log to STDOUT with the current request id as a default log tag.
   config.log_tags = [ :request_id ]

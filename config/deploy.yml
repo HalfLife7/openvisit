@@ -23,7 +23,17 @@ servers:
 #
 proxy:
   ssl: true
-  host: openvisit.ca
+  # Every served host is listed explicitly: kamal-proxy issues a Let's
+  # Encrypt certificate per host (HTTP-01). app. is the staff portal (plan
+  # §4 Option C); clinic-* are the tenant subdomains. A host missing here
+  # fails the TLS handshake in production — app. was missing until Phase 1
+  # exit. Wildcard *.openvisit.ca (DNS-01) remains a Phase 2 entry task;
+  # until then each new tenant subdomain must be added to this list.
+  hosts:
+    - openvisit.ca
+    - app.openvisit.ca
+    - clinic-a.openvisit.ca
+    - clinic-b.openvisit.ca
 
 # Where you keep your container images.
 registry:
