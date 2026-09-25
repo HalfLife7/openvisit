@@ -16,6 +16,7 @@ module Staff
     STATUS_PROGRESSIONS = %w[arrived completed no_show].freeze
 
     before_action :set_location
+    helper_method :calendar_path_for
     before_action :set_appointment, only: %i[ show edit update cancel transition ]
 
     def new
@@ -83,9 +84,7 @@ module Staff
     def cancel
       @appointment.cancel!
       Audit.record(actor: Current.user, action: "appointment.cancelled", subject: @appointment)
-      redirect_to calendar_path(date: local_date(@appointment),
-                                practitioner_id: @appointment.practitioner.id),
-                  notice: "Appointment cancelled — the slot is free."
+      redirect_to calendar_path_for(@appointment), notice: "Appointment cancelled — the slot is free."
     rescue Appointment::InvalidTransition
       render_show_error("A #{@appointment.status} appointment cannot be cancelled.")
     end
@@ -151,6 +150,19 @@ module Staff
 
     def local_date(appointment)
       appointment.starts_at.in_time_zone(appointment.location.tz).to_date.iso8601
+    end
+
+    # The appointment's day on its practitioner's column — but only while
+    # they're on the roster. Resolving an ex-practitioner's last future
+    # appointment drops them off User.calendar_roster, and a link still
+    # carrying their id would 404; the calendar's default column renders.
+    def calendar_path_for(appointment)
+      practitioner = appointment.practitioner
+      if practitioner && User.calendar_roster.exists?(practitioner.id)
+        calendar_path(date: local_date(appointment), practitioner_id: practitioner.id)
+      else
+        calendar_path(date: local_date(appointment))
+      end
     end
 
     def load_form_collections

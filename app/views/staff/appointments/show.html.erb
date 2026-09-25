@@ -42,7 +42,5 @@
 </p>
 
 <p>
-  <%= link_to "Back to calendar",
-        calendar_path(date: local_start.to_date.iso8601,
-                      practitioner_id: @appointment.practitioner&.id) %>
+  <%= link_to "Back to calendar", calendar_path_for(@appointment) %>
 </p>

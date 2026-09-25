@@ -149,6 +149,48 @@ RSpec.describe "Staff appointments", type: :request do
       post "/appointments/#{appointment.id}/cancel"
       expect(appointment.reload.status).to eq("cancelled")
     end
+
+    # Review finding (PR #37): resolving the LAST future appointment drops
+    # the ex-practitioner off User.calendar_roster, so a calendar link still
+    # carrying their id 404s. Links out of the work list must land on a
+    # calendar that renders. A bookable colleague keeps the calendar
+    # non-empty (an empty roster is a separate, pre-existing 404).
+    describe "links back to the calendar once nothing needs attention" do
+      before do
+        as_tenant(clinic_a) do
+          colleague = create(:user, tenant: clinic_a, role: "practitioner")
+          create(:resource, tenant: clinic_a, user: colleague)
+        end
+      end
+
+      def back_to_calendar_href
+        Nokogiri::HTML(response.body).css("a").find { |a| a.text.strip == "Back to calendar" }["href"]
+      end
+
+      it "cancelling their last appointment returns to a calendar that renders" do
+        post "/appointments/#{appointment.id}/cancel"
+
+        expect(response).to redirect_to(
+          "http://app.openvisit.ca/calendar?date=#{(Date.current + 1).iso8601}"
+        ), "an off-roster practitioner_id would 404 the redirect"
+        follow_redirect!
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Appointment cancelled")
+      end
+
+      it "the show page's calendar link keeps them while encumbered and drops them after" do
+        get "/appointments/#{appointment.id}"
+        expect(back_to_calendar_href).to include("practitioner_id=#{world[:practitioner].id}"),
+          "still on the roster — the link must land on their column"
+
+        as_tenant(clinic_a) { appointment.cancel! }
+        get "/appointments/#{appointment.id}"
+        href = back_to_calendar_href
+        expect(href).not_to include("practitioner_id=")
+        get href
+        expect(response).to have_http_status(:ok)
+      end
+    end
   end
 
   describe "POST /appointments (create)" do
