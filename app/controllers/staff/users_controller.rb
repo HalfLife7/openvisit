@@ -41,11 +41,27 @@ module Staff
         return redirect_to users_path, alert: "You can't deactivate your own account."
       end
 
+      # One act (guide 8.7 decision): "this person no longer works here" also
+      # takes their resource off the booking form. Atomic with the session
+      # destroy via the surrounding with_tenant_transaction around_action.
+      # Reactivation does NOT undo this — the admin re-grants bookability
+      # explicitly, so an already-off-roster resource keeps its timestamp.
       @user.update!(deactivated_at: Time.current)
+      if (resource = @user.resource) && resource.deactivated_at.nil?
+        resource.update!(deactivated_at: Time.current)
+      end
       # Takes effect immediately; resume_session also refuses stragglers.
       @user.sessions.destroy_all
       Audit.record(actor: Current.user, action: "user.deactivated", subject: @user)
-      redirect_to users_path, notice: "#{@user.email_address} was deactivated."
+
+      # Future appointments are KEPT, never auto-cancelled — they are the
+      # rebooking work list, and the flash is where staff learns it exists.
+      notice = "#{@user.email_address} was deactivated."
+      count = future_appointments_needing_attention(@user)
+      if count.positive?
+        notice += " #{count} future #{count == 1 ? "appointment needs" : "appointments need"} attention."
+      end
+      redirect_to users_path, notice:
     end
 
     def reactivate
@@ -112,6 +128,16 @@ module Staff
 
     def set_user
       @user = User.find(params[:id])
+    end
+
+    # Distinct appointments (not reservations) — that's the unit staff
+    # rebooks. Same encumbrance predicate as User.encumbered.
+    def future_appointments_needing_attention(user)
+      return 0 unless user.resource
+      user.resource.reservations
+          .where.not(status: "cancelled")
+          .where(ends_at: Time.current..)
+          .distinct.count(:appointment_id)
     end
 
     def user_params

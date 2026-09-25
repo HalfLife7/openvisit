@@ -281,6 +281,52 @@ RSpec.describe Appointment, type: :model do
     end
   end
 
+  # Guide 8.7: deactivation cascades to the resource, but the model must not
+  # depend on the cascade — plant the half-state directly (deactivated user,
+  # still-active resource) and book! must refuse at its own entrance.
+  describe "deactivated practitioner half-state (guide 8.7)" do
+    it "refuses to book a deactivated user even when their resource is still active" do
+      as_tenant(clinic_a) do
+        practitioner.update!(deactivated_at: Time.current)
+        expect(resource.reload.deactivated_at).to be_nil, "the half-state must be planted, not cascaded"
+
+        expect { book!(starts_at: at(10)) }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+  end
+
+  # Guide 8.6: two racing inserts can deadlock inside the exclusion-constraint
+  # check instead of raising ExclusionViolation — the loser is by definition
+  # conflicting, so it must surface as Conflict, never a 500. The interleaving
+  # can't be forced deterministically from spec code (recorded TDD note), so
+  # the rescue mapping is asserted directly.
+  describe "deadlock loser maps to Conflict (guide 8.6)" do
+    before do
+      allow(Reservation).to receive(:derive)
+        .and_raise(ActiveRecord::Deadlocked, "PG::TRDeadlockDetected: deadlock detected")
+    end
+
+    it "book! raises Conflict when the reservation insert loses a deadlock" do
+      as_tenant(clinic_a) do
+        expect_conflict { book!(starts_at: at(10)) }
+      end
+    end
+
+    it "reschedule! raises Conflict when the reservation shift loses a deadlock" do
+      appointment = nil
+      allow(Reservation).to receive(:derive).and_call_original
+      as_tenant(clinic_a) { appointment = book!(starts_at: at(10)) }
+      allow(Reservation).to receive(:derive)
+        .and_raise(ActiveRecord::Deadlocked, "PG::TRDeadlockDetected: deadlock detected")
+
+      as_tenant(clinic_a) do
+        expect_conflict { appointment.reschedule!(at(13)) }
+        expect(appointment.reload.starts_at).to eq(at(10)),
+          "the losing reschedule must roll back cleanly"
+      end
+    end
+  end
+
   it "exposes exactly the booked | arrived | completed | cancelled | no_show statuses" do
     expect(Appointment.statuses.keys)
       .to contain_exactly("booked", "arrived", "completed", "cancelled", "no_show")

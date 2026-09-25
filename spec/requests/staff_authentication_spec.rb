@@ -135,6 +135,68 @@ RSpec.describe "Staff authentication", type: :request do
     end
   end
 
+  describe "session timeouts (guide 8.2: 30 min idle / 12 h absolute)" do
+    let!(:user) do
+      as_tenant(clinic_a) do
+        create(:user, :with_totp, email_address: "staff@clinic-a.test", password: "pw-123456789")
+      end
+    end
+    let(:secret) { as_tenant(clinic_a) { user.totp_credential.secret } }
+
+    before do
+      sign_in "staff@clinic-a.test", "pw-123456789"
+      post "/totp_challenge", params: { otp_code: ROTP::TOTP.new(secret).now }
+    end
+
+    def session_count = as_tenant(clinic_a) { user.sessions.count }
+
+    it "stays signed in through active use well past 30 total minutes" do
+      4.times do
+        travel 20.minutes
+        get "/"
+        expect(response).to have_http_status(:ok),
+          "activity every 20 minutes must keep the session alive (idle clock resets)"
+      end
+    end
+
+    it "kills the session after a 31-minute gap and destroys the row" do
+      travel 31.minutes
+      get "/"
+      expect(response.headers["Location"]).to end_with("/session/new"),
+        "an idle-expired session must not grant access"
+      expect(session_count).to eq(0), "the expired session row must be destroyed, not left behind"
+    end
+
+    it "dies at 12 hours even under constant activity" do
+      24.times do
+        travel 29.minutes
+        get "/"
+      end
+      # 24 × 29 min ≈ 11.6 h of touched activity; cross the absolute line.
+      travel 29.minutes
+      get "/"
+      expect(response.headers["Location"]).to end_with("/session/new"),
+        "no amount of activity may extend a session past 12 hours"
+      expect(session_count).to eq(0)
+    end
+
+    it "throttles the idle-clock touch so busy navigation isn't a write per request" do
+      travel 2.minutes
+      get "/"
+      touched = as_tenant(clinic_a) { user.sessions.sole.updated_at }
+
+      travel 30.seconds
+      get "/"
+      expect(as_tenant(clinic_a) { user.sessions.sole.updated_at }).to eq(touched),
+        "a request within the ~1 minute throttle window must not rewrite updated_at"
+
+      travel 2.minutes
+      get "/"
+      expect(as_tenant(clinic_a) { user.sessions.sole.updated_at }).to be > touched,
+        "a request past the throttle window must advance the idle clock"
+    end
+  end
+
   describe "recovery codes as the second factor" do
     let!(:user) do
       as_tenant(clinic_a) do

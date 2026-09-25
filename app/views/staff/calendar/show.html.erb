@@ -4,6 +4,9 @@
 
 <h1>Calendar — <%= @practitioner.email_address %></h1>
 <p>All times in <%= @location.time_zone %> (<%= @location.name %>)</p>
+<% unless @bookable %>
+  <p class="not-bookable">Not bookable — existing appointments are shown so they can be rebooked.</p>
+<% end %>
 
 <p>
   <% @practitioners.each do |practitioner| %>
@@ -30,7 +33,7 @@
   <div class="calendar calendar-<%= @view %>">
     <% @days.each do |day| %>
       <%= render "day", day:, reservations: @reservations_by_day.fetch(day, []),
-                        zone: @zone, practitioner: @practitioner %>
+                        zone: @zone, practitioner: @practitioner, bookable: @bookable %>
     <% end %>
   </div>
 <% end %>

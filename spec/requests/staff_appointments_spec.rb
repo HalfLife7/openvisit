@@ -80,6 +80,117 @@ RSpec.describe "Staff appointments", type: :request do
       get "/appointments/new"
       expect(response.body).not_to include(%(value="#{desk.id}">#{desk.email_address}))
     end
+
+    # Review finding (PR #37): a prefill the select can't honour (stale
+    # calendar tab, practitioner deactivated since) must never fall through
+    # to the browser's default of the first option — that books someone else.
+    it "selects nobody and says so when the prefilled practitioner isn't bookable" do
+      former = as_tenant(clinic_a) { create(:user, tenant: clinic_a, role: "practitioner") }
+      get "/appointments/new", params: { starts_at: "2026-07-15T14:00", practitioner_id: former.id }
+
+      expect(response).to have_http_status(:ok)
+      select = Nokogiri::HTML(response.body).at_css("#appointment_practitioner_id")
+      expect(select.css("option[selected]")).to be_empty
+      expect(select.css("option").first["value"]).to eq(""),
+        "a blank prompt must lead so an unmatched prefill defaults to nobody"
+      expect(select.css("option").first.text).to eq("Choose a practitioner")
+      expect(Nokogiri::HTML(response.body).text).to include("That practitioner can't take new bookings")
+    end
+
+    it "shows no warning on a plain visit without a prefill" do
+      get "/appointments/new"
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML(response.body).text).not_to include("can't take new bookings")
+    end
+  end
+
+  # Guide 8.7: an encumbered ex-practitioner stays reachable on the calendar,
+  # but the booking form's select stays strictly bookable, and their existing
+  # appointments remain fully workable (show/reschedule/cancel) so staff can
+  # resolve the work list.
+  describe "deactivated-but-encumbered practitioners (guide 8.7)" do
+    let(:zone) { ActiveSupport::TimeZone["America/Toronto"] }
+    let(:tomorrow_10am) { zone.parse("#{Date.current + 1} 10:00") }
+    let!(:appointment) do
+      world
+      book!(world, tenant: clinic_a, starts_at: tomorrow_10am)
+    end
+
+    before do
+      as_tenant(clinic_a) do
+        world[:practitioner].update!(deactivated_at: Time.current)
+        world[:practitioner].resource.update!(deactivated_at: Time.current)
+      end
+      sign_in_as "reception"
+    end
+
+    it "never offers them in the booking form's practitioner select" do
+      get "/appointments/new"
+      expect(response.body).not_to include(
+        %(value="#{world[:practitioner].id}">#{world[:practitioner].email_address})
+      ), "encumbered keeps them on the calendar, never on the booking form"
+    end
+
+    it "refuses a crafted create naming them" do
+      post_create(world, starts_at: "#{Date.current + 2}T10:00")
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "keeps their existing appointments workable: show, reschedule, cancel" do
+      get "/appointments/#{appointment.id}"
+      expect(response).to have_http_status(:ok)
+
+      patch "/appointments/#{appointment.id}",
+            params: { appointment: { starts_at: "#{Date.current + 2}T11:00" } }
+      expect(response).to redirect_to("http://app.openvisit.ca/appointments/#{appointment.id}"),
+        "rescheduling resolves conflicts on the work list — it must keep working"
+      expect(appointment.reload.starts_at).to eq(zone.parse("#{Date.current + 2} 11:00"))
+
+      post "/appointments/#{appointment.id}/cancel"
+      expect(appointment.reload.status).to eq("cancelled")
+    end
+
+    # Review finding (PR #37): resolving the LAST future appointment drops
+    # the ex-practitioner off User.calendar_roster, so a calendar link still
+    # carrying their id 404s. Links out of the work list must land on a
+    # calendar that renders. A bookable colleague keeps the calendar
+    # non-empty (an empty roster is a separate, pre-existing 404).
+    describe "links back to the calendar once nothing needs attention" do
+      before do
+        as_tenant(clinic_a) do
+          colleague = create(:user, tenant: clinic_a, role: "practitioner")
+          create(:resource, tenant: clinic_a, user: colleague)
+        end
+      end
+
+      def back_to_calendar_href
+        Nokogiri::HTML(response.body).css("a").find { |a| a.text.strip == "Back to calendar" }["href"]
+      end
+
+      it "cancelling their last appointment returns to a calendar that renders" do
+        post "/appointments/#{appointment.id}/cancel"
+
+        expect(response).to redirect_to(
+          "http://app.openvisit.ca/calendar?date=#{(Date.current + 1).iso8601}"
+        ), "an off-roster practitioner_id would 404 the redirect"
+        follow_redirect!
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Appointment cancelled")
+      end
+
+      it "the show page's calendar link keeps them while encumbered and drops them after" do
+        get "/appointments/#{appointment.id}"
+        expect(back_to_calendar_href).to include("practitioner_id=#{world[:practitioner].id}"),
+          "still on the roster — the link must land on their column"
+
+        as_tenant(clinic_a) { appointment.cancel! }
+        get "/appointments/#{appointment.id}"
+        href = back_to_calendar_href
+        expect(href).not_to include("practitioner_id=")
+        get href
+        expect(response).to have_http_status(:ok)
+      end
+    end
   end
 
   describe "POST /appointments (create)" do
@@ -161,6 +272,16 @@ RSpec.describe "Staff appointments", type: :request do
       expect(appointments.length).to eq(1)
       # The setup booking went through the model layer (no actor, no audit);
       # the failed POST must not add an entry either.
+      expect(audit_entries("appointment.created")).to be_empty
+    end
+
+    it "re-renders 422 asking for a practitioner when none was chosen, persisting nothing" do
+      post_create(world, starts_at: "2026-07-15T14:00", practitioner_id: "")
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("Choose a practitioner.")
+      expect(response.body).to include('value="2026-07-15T14:00"'), "the submitted time survives"
+      expect(appointments).to be_empty
       expect(audit_entries("appointment.created")).to be_empty
     end
 

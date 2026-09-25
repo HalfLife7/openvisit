@@ -6,11 +6,16 @@ module Staff
   class CalendarController < BaseController
     def show
       @location = Location.first! # Phase 1: single-location UI; a location param arrives with multi-location UX
-      # User.bookable mirrors Appointment.book!'s bookability check — when
-      # non-practitioner resource kinds arrive, their users must not appear
-      # on the calendar roster.
-      @practitioners = User.bookable.order(:id)
+      # calendar_roster = bookable OR deactivated-but-encumbered (guide 8.7):
+      # future appointments are kept on deactivation, so an ex-practitioner
+      # stays reachable here until their work list is resolved. Booking
+      # surfaces stay strictly User.bookable.
+      @practitioners = User.calendar_roster.order(:id)
       @practitioner  = @practitioners.find(params[:practitioner_id] || @practitioners.first!.id)
+      # A rostered column may be non-bookable (encumbered ex-practitioner, or
+      # removed from booking). Its slots must not link to the booking form,
+      # whose select is strictly User.bookable and could not honour them.
+      @bookable = User.bookable.exists?(@practitioner.id)
       @view = params[:view] == "week" ? "week" : "day"
       @zone = @location.tz
       @date = params[:date] ? Date.iso8601(params[:date]) : Time.current.in_time_zone(@zone).to_date
@@ -18,7 +23,10 @@ module Staff
       @days = @view == "week" ? (@date.beginning_of_week..@date.beginning_of_week + 6).to_a : [ @date ]
       range = @view == "week" ? week_range(@date, @zone) : day_range(@date, @zone)
 
-      resource = Resource.active.practitioner.find_by!(user: @practitioner)
+      # No .active here: a rostered ex-practitioner's resource is deactivated
+      # (the 8.7 cascade), but this read-only surface must still render their
+      # schedule. @practitioner already passed the roster scope above.
+      resource = Resource.practitioner.find_by!(user: @practitioner)
       reservations = resource.reservations
         .where.not(status: "cancelled")
         .where("starts_at < ? AND ends_at > ?", range.last, range.first)

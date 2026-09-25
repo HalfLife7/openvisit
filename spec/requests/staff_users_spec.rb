@@ -307,6 +307,72 @@ RSpec.describe "Staff user management", type: :request do
     end
   end
 
+  # Guide 8.7 (decision record): deactivating a user is one act — "this
+  # person no longer works here" — so it also deactivates their practitioner
+  # resource. Reactivation does NOT auto-restore bookability.
+  describe "deactivation cascades to the practitioner resource (guide 8.7)" do
+    let!(:admin) { sign_in_as "admin" }
+    let!(:target) do
+      as_tenant(clinic_a) do
+        create(:user, email_address: "target@clinic-a.test", role: "practitioner", password: "pw-123456789")
+      end
+    end
+    let!(:resource) { as_tenant(clinic_a) { create(:resource, tenant: clinic_a, user: target) } }
+
+    it "deactivates the resource in the same act" do
+      post "/users/#{target.id}/deactivate"
+      expect(response).to redirect_to("http://app.openvisit.ca/users")
+      expect(target.reload.active?).to be(false)
+      expect(as_tenant(clinic_a) { resource.reload.deactivated_at }).to be_present,
+        "a deactivated user's resource must not stay bookable"
+    end
+
+    it "reactivation leaves the resource deactivated — bookability is re-granted explicitly" do
+      post "/users/#{target.id}/deactivate"
+      post "/users/#{target.id}/reactivate"
+
+      expect(target.reload.active?).to be(true)
+      expect(as_tenant(clinic_a) { resource.reload.deactivated_at }).to be_present,
+        "returning staff must not silently reappear on the booking form"
+    end
+
+    it "preserves the resource's original deactivation timestamp when it was already off the roster" do
+      original = 2.days.ago.change(usec: 0)
+      as_tenant(clinic_a) { resource.update!(deactivated_at: original) }
+
+      post "/users/#{target.id}/deactivate"
+      expect(as_tenant(clinic_a) { resource.reload.deactivated_at }).to eq(original)
+    end
+
+    it "reports the count of future appointments needing attention" do
+      zone = ActiveSupport::TimeZone["UTC"]
+      future1 = create_reservation!(clinic_a, resource:, starts_at: zone.now + 2.days, ends_at: zone.now + 2.days + 30.minutes)
+      future2 = create_reservation!(clinic_a, resource:, starts_at: zone.now + 3.days, ends_at: zone.now + 3.days + 30.minutes)
+      # Neither a past appointment nor a cancelled future one needs attention.
+      create_reservation!(clinic_a, resource:, starts_at: zone.now - 2.days, ends_at: zone.now - 2.days + 30.minutes)
+      cancelled = create_reservation!(clinic_a, resource:, starts_at: zone.now + 4.days, ends_at: zone.now + 4.days + 30.minutes)
+      as_tenant(clinic_a) { cancelled.appointment.cancel! }
+
+      post "/users/#{target.id}/deactivate"
+      follow_redirect!
+      expect(response.body).to include("2 future appointments need attention"),
+        "the flash must surface the rebooking work list"
+      expect([ future1, future2 ]).to all(be_persisted)
+    end
+
+    it "keeps future appointments booked — deactivation never auto-cancels" do
+      zone = ActiveSupport::TimeZone["UTC"]
+      reservation = create_reservation!(clinic_a, resource:, starts_at: zone.now + 2.days, ends_at: zone.now + 2.days + 30.minutes)
+
+      post "/users/#{target.id}/deactivate"
+      as_tenant(clinic_a) do
+        expect(reservation.reload.status).to eq("booked")
+        expect(reservation.appointment.reload.status).to eq("booked"),
+          "auto-cancel is destructive and loses the rebooking work list"
+      end
+    end
+  end
+
   describe "the 2FA-reset button's endpoint (wired in the staff list)" do
     let!(:admin) { sign_in_as "admin" }
     let!(:target) do

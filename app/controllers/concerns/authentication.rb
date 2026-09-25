@@ -23,8 +23,24 @@ module Authentication
 
     def resume_session
       Current.session ||= find_session_by_cookie
+      terminate_expired_session
       terminate_deactivated_session
       Current.session
+    end
+
+    # Guide 8.2: a found-but-expired session is destroyed and treated as
+    # absent (the caller then routes to login). A live one is touched to
+    # advance the idle clock — throttled so busy navigation isn't a write
+    # per request. The TOTP-challenge pending_user_id is a Rails session
+    # value, not a Session row; it dies with reset_session already.
+    def terminate_expired_session
+      return unless Current.session
+      if Current.session.expired?
+        terminate_session
+        Current.session = nil
+      elsif Current.session.updated_at < 1.minute.ago
+        Current.session.touch
+      end
     end
 
     # Deactivation destroys the target's sessions, but a session that

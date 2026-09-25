@@ -9,9 +9,14 @@
 <%= form_with url: appointments_path, method: :post, id: "booking_form" do %>
   <p>
     <label for="appointment_practitioner_id">Practitioner</label><br>
+    <%# The blank prompt leads so a prefill the select can't honour defaults
+        to nobody — never the browser's first option, i.e. someone else. %>
     <%= select_tag "appointment[practitioner_id]",
           options_from_collection_for_select(@practitioners, :id, :email_address, @practitioner_id.to_i),
-          id: "appointment_practitioner_id" %>
+          prompt: "Choose a practitioner", required: true, id: "appointment_practitioner_id" %>
+    <% if @practitioner_error %>
+      <span class="field-error" style="color:red"><%= @practitioner_error %></span>
+    <% end %>
   </p>
 
   <p>

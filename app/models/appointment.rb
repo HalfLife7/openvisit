@@ -26,7 +26,11 @@ class Appointment < ApplicationRecord
   # The one booking entrance. Snapshots price/duration NOW (plan §6): a later
   # price change must never retroactively alter a booked appointment.
   def self.book!(patient:, practitioner:, service:, starts_at:, location:)
-    resource = Resource.active.practitioner.find_by!(user: practitioner)
+    # Belt and suspenders (guide 8.7): deactivation cascades to the resource,
+    # but the model entrance must refuse a deactivated user even if a cascade
+    # bug ever reintroduces the half-state — never depend on the controllers'
+    # User.bookable to cover for it.
+    resource = Resource.active.practitioner.joins(:user).merge(User.active).find_by!(user: practitioner)
     duration = service.duration_minutes_for(practitioner)
     price    = service.price_cents_for(practitioner)
     ends_at  = starts_at + duration.minutes
@@ -49,7 +53,7 @@ class Appointment < ApplicationRecord
     end
     appointment
   rescue ActiveRecord::StatementInvalid => e
-    raise Conflict, "time conflicts with an existing booking" if e.cause.is_a?(PG::ExclusionViolation)
+    raise Conflict, "time conflicts with an existing booking" if conflict?(e)
     raise
   end
 
@@ -68,8 +72,16 @@ class Appointment < ApplicationRecord
       end
     end
   rescue ActiveRecord::StatementInvalid => e
-    raise Conflict, "time conflicts with an existing booking" if e.cause.is_a?(PG::ExclusionViolation)
+    raise Conflict, "time conflicts with an existing booking" if self.class.conflict?(e)
     raise
+  end
+
+  # Guide 8.6: two racing inserts can each find the other's uncommitted row
+  # during the exclusion-constraint check and deadlock — Postgres rejects the
+  # loser with TRDeadlockDetected instead of ExclusionViolation. The loser is
+  # by definition conflicting, so both reject as Conflict, never a 500.
+  def self.conflict?(error)
+    error.is_a?(ActiveRecord::Deadlocked) || error.cause.is_a?(PG::ExclusionViolation)
   end
 
   def transition_to!(new_status)
