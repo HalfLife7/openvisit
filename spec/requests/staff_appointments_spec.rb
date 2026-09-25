@@ -80,6 +80,28 @@ RSpec.describe "Staff appointments", type: :request do
       get "/appointments/new"
       expect(response.body).not_to include(%(value="#{desk.id}">#{desk.email_address}))
     end
+
+    # Review finding (PR #37): a prefill the select can't honour (stale
+    # calendar tab, practitioner deactivated since) must never fall through
+    # to the browser's default of the first option — that books someone else.
+    it "selects nobody and says so when the prefilled practitioner isn't bookable" do
+      former = as_tenant(clinic_a) { create(:user, tenant: clinic_a, role: "practitioner") }
+      get "/appointments/new", params: { starts_at: "2026-07-15T14:00", practitioner_id: former.id }
+
+      expect(response).to have_http_status(:ok)
+      select = Nokogiri::HTML(response.body).at_css("#appointment_practitioner_id")
+      expect(select.css("option[selected]")).to be_empty
+      expect(select.css("option").first["value"]).to eq(""),
+        "a blank prompt must lead so an unmatched prefill defaults to nobody"
+      expect(select.css("option").first.text).to eq("Choose a practitioner")
+      expect(Nokogiri::HTML(response.body).text).to include("That practitioner can't take new bookings")
+    end
+
+    it "shows no warning on a plain visit without a prefill" do
+      get "/appointments/new"
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML(response.body).text).not_to include("can't take new bookings")
+    end
   end
 
   # Guide 8.7: an encumbered ex-practitioner stays reachable on the calendar,
@@ -208,6 +230,16 @@ RSpec.describe "Staff appointments", type: :request do
       expect(appointments.length).to eq(1)
       # The setup booking went through the model layer (no actor, no audit);
       # the failed POST must not add an entry either.
+      expect(audit_entries("appointment.created")).to be_empty
+    end
+
+    it "re-renders 422 asking for a practitioner when none was chosen, persisting nothing" do
+      post_create(world, starts_at: "2026-07-15T14:00", practitioner_id: "")
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("Choose a practitioner.")
+      expect(response.body).to include('value="2026-07-15T14:00"'), "the submitted time survives"
+      expect(appointments).to be_empty
       expect(audit_entries("appointment.created")).to be_empty
     end
 

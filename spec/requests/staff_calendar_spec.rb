@@ -449,5 +449,44 @@ RSpec.describe "Staff calendar", type: :request do
       get "/calendar", params: { practitioner_id: colleague_world[:practitioner].id }
       expect(response.body).not_to include(world[:practitioner].email_address)
     end
+
+    # Review finding (PR #37): a rostered-but-not-bookable column must not
+    # render slot booking links. The booking form's select is strictly
+    # User.bookable, so a prefilled practitioner_id it can't honour would
+    # leave the browser defaulting to someone else — a silent misbooking.
+    describe "slot booking links" do
+      def slot_links = Nokogiri::HTML(response.body).css("a.slot-book")
+      def slots = Nokogiri::HTML(response.body).css(".day-grid .slot")
+
+      it "renders an encumbered ex-practitioner's slots as plain labels" do
+        book!(world, tenant: clinic_a, starts_at: tomorrow_10am,
+              first_name: "Still", last_name: "Blocking")
+        deactivate_with_cascade!(world[:practitioner])
+
+        get_calendar(world, date: (Date.current + 1).iso8601)
+        expect(response).to have_http_status(:ok)
+        expect(slots.length).to eq(CalendarHelper::CALENDAR_ROWS), "the time grid itself still renders"
+        expect(slot_links).to be_empty, "no slot may offer to book a practitioner the form can't book"
+        expect(response.body).to include("Not bookable")
+        # Their appointments stay one click away — that's the work list.
+        expect(block_for("Still Blocking").at_css("a")).to be_present
+      end
+
+      it "treats an active user removed from booking the same way" do
+        book!(world, tenant: clinic_a, starts_at: tomorrow_10am,
+              first_name: "Removed", last_name: "Booking")
+        as_tenant(clinic_a) { world[:practitioner].resource.update!(deactivated_at: Time.current) }
+
+        get_calendar(world, date: (Date.current + 1).iso8601)
+        expect(response).to have_http_status(:ok)
+        expect(slot_links).to be_empty
+      end
+
+      it "keeps booking links on a bookable colleague's column" do
+        get_calendar(colleague_world, date: (Date.current + 1).iso8601)
+        expect(slot_links.length).to eq(CalendarHelper::CALENDAR_ROWS)
+        expect(response.body).not_to include("Not bookable")
+      end
+    end
   end
 end

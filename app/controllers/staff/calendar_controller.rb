@@ -12,6 +12,10 @@ module Staff
       # surfaces stay strictly User.bookable.
       @practitioners = User.calendar_roster.order(:id)
       @practitioner  = @practitioners.find(params[:practitioner_id] || @practitioners.first!.id)
+      # A rostered column may be non-bookable (encumbered ex-practitioner, or
+      # removed from booking). Its slots must not link to the booking form,
+      # whose select is strictly User.bookable and could not honour them.
+      @bookable = User.bookable.exists?(@practitioner.id)
       @view = params[:view] == "week" ? "week" : "day"
       @zone = @location.tz
       @date = params[:date] ? Date.iso8601(params[:date]) : Time.current.in_time_zone(@zone).to_date

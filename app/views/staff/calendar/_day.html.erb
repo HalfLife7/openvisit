@@ -4,15 +4,21 @@
     <% (CalendarHelper::CALENDAR_OPENS_AT_MINUTES...CalendarHelper::CALENDAR_CLOSES_AT_MINUTES)
          .step(CalendarHelper::SLOT_MINUTES).each_with_index do |minutes, index| %>
       <% slot_label = format("%02d:%02d", minutes / 60, minutes % 60) %>
+      <% slot_text = (minutes % 60).zero? ? slot_label : "·" %>
       <div class="slot<%= " hour" if (minutes % 60).zero? %>" style="grid-row: <%= index + 1 %>">
         <%# Slot-click booking (guide 7.3): prefills the form via query
             params. data-turbo-frame="_top" — a full-page navigation, not a
-            calendar-frame swap. %>
-        <%= link_to (minutes % 60).zero? ? slot_label : "·",
-              new_appointment_path(practitioner_id: practitioner.id,
-                                   starts_at: "#{day.iso8601}T#{slot_label}"),
-              class: "slot-book", "aria-label": "Book #{day.iso8601} #{slot_label}",
-              data: { turbo_frame: "_top" } %>
+            calendar-frame swap. A non-bookable column gets plain labels:
+            the form could not honour the prefill. %>
+        <% if bookable %>
+          <%= link_to slot_text,
+                new_appointment_path(practitioner_id: practitioner.id,
+                                     starts_at: "#{day.iso8601}T#{slot_label}"),
+                class: "slot-book", "aria-label": "Book #{day.iso8601} #{slot_label}",
+                data: { turbo_frame: "_top" } %>
+        <% else %>
+          <%= slot_text %>
+        <% end %>
       </div>
     <% end %>
     <% reservations.each do |reservation| %>

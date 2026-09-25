@@ -7,8 +7,10 @@ module Staff
   # the LOCATION's zone — the server's zone must not exist in this codebase's
   # vocabulary.
   class AppointmentsController < BaseController
-    CONFLICT_MESSAGE = "That time conflicts with an existing booking for this practitioner."
-    TIME_MESSAGE     = "Enter a valid date and time."
+    CONFLICT_MESSAGE           = "That time conflicts with an existing booking for this practitioner."
+    TIME_MESSAGE               = "Enter a valid date and time."
+    PRACTITIONER_MESSAGE       = "Choose a practitioner."
+    UNBOOKABLE_PREFILL_MESSAGE = "That practitioner can't take new bookings — choose another."
     # Progressions only — cancelled goes through the dedicated cancel action
     # so it always carries the appointment.cancelled audit event.
     STATUS_PROGRESSIONS = %w[arrived completed no_show].freeze
@@ -20,17 +22,27 @@ module Staff
       @starts_at_param = params[:starts_at]
       @practitioner_id = params[:practitioner_id]
       load_form_collections
+      # A stale calendar link (practitioner since deactivated or removed from
+      # booking) must say so rather than leave the select looking unchosen.
+      if @practitioner_id.present? && !@practitioners.exists?(@practitioner_id)
+        flash.now[:alert] = UNBOOKABLE_PREFILL_MESSAGE
+      end
     end
 
     def create
       # Prefill params come from calendar links but are still user input —
       # every id resolves through a scoped, state-aware finder (404 on
       # foreign/retired/non-bookable), never trusted into book! blind.
+      # A blank practitioner is the form's prompt left unchosen — a form
+      # error, not a 404. A present-but-unbookable id still 404s.
       @patient      = Patient.active.find(booking_params[:patient_id])
-      @practitioner = User.bookable.find(booking_params[:practitioner_id])
+      @practitioner = User.bookable.find(booking_params[:practitioner_id]) if booking_params[:practitioner_id].present?
       @service      = Service.active.find(booking_params[:service_id])
       starts_at     = parse_local_time(booking_params[:starts_at], @location.tz)
-      return render_booking_form(:new, TIME_MESSAGE) unless starts_at
+      unless @practitioner && starts_at
+        return render_booking_form(:new, practitioner_error: (PRACTITIONER_MESSAGE unless @practitioner),
+                                         time_error: (TIME_MESSAGE unless starts_at))
+      end
 
       appointment = Appointment.book!(patient: @patient, practitioner: @practitioner,
                                       service: @service, starts_at:, location: @location)
@@ -40,7 +52,7 @@ module Staff
       redirect_to calendar_path(date: local_date(appointment), practitioner_id: @practitioner.id),
                   notice: "Appointment booked."
     rescue Appointment::Conflict
-      render_booking_form(:new, CONFLICT_MESSAGE)
+      render_booking_form(:new, time_error: CONFLICT_MESSAGE)
     end
 
     def show
@@ -146,8 +158,9 @@ module Staff
       @services      = Service.active.order(:name)
     end
 
-    def render_booking_form(template, message)
-      @time_error      = message
+    def render_booking_form(template, time_error: nil, practitioner_error: nil)
+      @time_error         = time_error
+      @practitioner_error = practitioner_error
       @starts_at_param = booking_params[:starts_at]
       @practitioner_id = booking_params[:practitioner_id]
       @service_id      = booking_params[:service_id]
