@@ -25,10 +25,14 @@ Rails.application.configure do
   config.active_storage.service = :local
 
   # Assume all access to the app is happening through a SSL-terminating reverse proxy.
-  # config.assume_ssl = true
+  # kamal-proxy terminates TLS (deploy.yml proxy.ssl). This also keeps
+  # force_ssl from redirecting kamal's plain-HTTP /up health check.
+  config.assume_ssl = true
 
   # Force all access to the app over SSL, use Strict-Transport-Security, and use secure cookies.
-  # config.force_ssl = true
+  # Required before the staff portal serves sign-in: the session cookie must
+  # carry Secure, and HSTS stops a plain-HTTP first request leaking it.
+  config.force_ssl = true
 
   # Skip http-to-https redirect for the default health check endpoint.
   # config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/up" } } }
