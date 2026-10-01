@@ -11,8 +11,26 @@ RSpec.describe PractitionerService, type: :model do
     end
   end
 
+  # Validity is checked inside the tenant, as the app always does:
+  # acts_as_tenant 2.0 validates the belongs_to associations against the
+  # current tenant, and outside one require_tenant rightly raises.
   it "is valid with a user, a service, and no overrides — legal-but-pointless" do
-    expect(build_override).to be_valid
+    as_tenant(clinic_a) { expect(build_override).to be_valid }
+  end
+
+  # users is the single RLS exemption, so the database alone would accept a
+  # clinic-a override naming a clinic-b user. acts_as_tenant 2.0 validates
+  # belongs_to associations against the current tenant — pinned here so a
+  # gem change or a reordered acts_as_tenant call can't silently drop it.
+  it "rejects a user from another tenant" do
+    clinic_b = tenants(:clinic_b)
+    foreign = as_tenant(clinic_b) { create(:user, tenant: clinic_b, role: "practitioner") }
+
+    as_tenant(clinic_a) do
+      override = build_override(user: foreign)
+      expect(override).not_to be_valid
+      expect(override.errors[:user_id]).to include(a_string_matching("association is invalid"))
+    end
   end
 
   it "requires a user and a service" do
@@ -50,11 +68,13 @@ RSpec.describe PractitionerService, type: :model do
   end
 
   it "allows nil overrides but rejects zero or negative values" do
-    expect(build_override(duration_minutes: nil, price_cents: nil)).to be_valid
-    expect(build_override(duration_minutes: 0)).not_to be_valid
-    expect(build_override(duration_minutes: -15)).not_to be_valid
-    expect(build_override(price_cents: 0)).not_to be_valid
-    expect(build_override(price_cents: -100)).not_to be_valid
+    as_tenant(clinic_a) do
+      expect(build_override(duration_minutes: nil, price_cents: nil)).to be_valid
+      expect(build_override(duration_minutes: 0)).not_to be_valid
+      expect(build_override(duration_minutes: -15)).not_to be_valid
+      expect(build_override(price_cents: 0)).not_to be_valid
+      expect(build_override(price_cents: -100)).not_to be_valid
+    end
   end
 
   # Dollar form boundary — blank must become nil (= inherit the service
@@ -67,7 +87,7 @@ RSpec.describe PractitionerService, type: :model do
     it "treats blank as nil — inherit the service default" do
       override = build_override(price_dollars: "")
       expect(override.price_cents).to be_nil
-      expect(override).to be_valid
+      as_tenant(clinic_a) { expect(override).to be_valid }
     end
   end
 
