@@ -1236,7 +1236,7 @@ When every box is checked, Phase 1 is complete: the scheduling core exists, its 
 
 **Signed off 2026-10-01.** Main at `84a6810` (PRs #37, #38, #39 merged), deployed to the droplet. Each box was re-checked against fresh evidence, not the step PRs' self-reports:
 
-- **CI and suite:** CI green on main; 367 examples pass locally as `openvisit_runtime` (`config/database.yml`), with the 7 Playwright system specs included.
+- **CI and suite:** CI green on main; 373 examples pass locally on `84a6810` as `openvisit_runtime` (`config/database.yml`), with the 7 Playwright system specs included.
 - **Isolation:** the `tenant_id` tables queried in the test DB match the expected list exactly, all ENABLE + FORCE RLS except `users` (`RLS_EXEMPT_TABLES = %w[users]`); `notes` is gone. Every Phase 1 table has its isolation spec. The `patients` RLS-disable breakage drill ran 2026-09-18 (PR #37).
 - **PHI:** dev-DB `patients.first_name`/`email` are ciphertext; `email` is the only deterministic column. Audit metadata keys are ids, dates, counts and status names only, in dev and in production.
 - **Secrets:** all 135 commits on every ref scanned; only spec-fixture passwords. `config/master.key` was never committed, and `.kamal/secrets` holds env/file references only.
