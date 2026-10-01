@@ -1218,18 +1218,33 @@ Deliver in this step:
 
 ### Phase 1 exit checklist
 
-- [ ] CI green; suite runs as `openvisit_runtime`; system specs green in the dev container and CI (Playwright driver, Step 6.5)
-- [ ] Every Phase 1 table via `add_tenant_scoping`, shared isolation example applied, exemption list still `%w[users]`, one breakage drill re-verified this phase
-- [ ] Patient PHI encrypted at rest (verified in psql), deterministic only on `email`, `filter_parameters` covers all new fields, no PHI in logs or audit metadata
-- [ ] Read-auditing live: patient views/searches and calendar views leave audit rows; every appointment mutation audited
-- [ ] Double-booking impossible **by constraint**: adversarial suite incl. concurrency green; buffer semantics proven; only `cancelled` frees a slot; deadlock loser maps to `Conflict` (§8.6)
-- [ ] Price/duration snapshotted at booking; reservations writable only through derivation
-- [ ] Calendar DST-correct in the location's zone (both transition dates in the spec set)
-- [ ] Staff mgmt: invite via one-time link, deactivation immediate **and cascading to the resource** (§8.7, future appointments kept + reachable), 2FA-reset button live, admin-only gates enforced
-- [ ] Sessions: 30 min idle / 12 h absolute, spec'd
-- [ ] `Note` scratch model fully retired
-- [ ] Deployed to the droplet; smoke test passed; demo seeds presentable
-- [ ] Phase 2 entry TODOs re-recorded: staging destination, droplet two-role mirror, wildcard TLS (from Phase 0), buffer-tail rendering on the calendar (deferred from Step 6/7 — cosmetic only, the constraint already enforces buffers; land it with Phase 2's availability rendering, which must reason about buffer spans anyway)
-- [ ] No secrets in Git history
+- [x] CI green; suite runs as `openvisit_runtime`; system specs green in the dev container and CI (Playwright driver, Step 6.5)
+- [x] Every Phase 1 table via `add_tenant_scoping`, shared isolation example applied, exemption list still `%w[users]`, one breakage drill re-verified this phase
+- [x] Patient PHI encrypted at rest (verified in psql), deterministic only on `email`, `filter_parameters` covers all new fields, no PHI in logs or audit metadata
+- [x] Read-auditing live: patient views/searches and calendar views leave audit rows; every appointment mutation audited
+- [x] Double-booking impossible **by constraint**: adversarial suite incl. concurrency green; buffer semantics proven; only `cancelled` frees a slot; deadlock loser maps to `Conflict` (§8.6)
+- [x] Price/duration snapshotted at booking; reservations writable only through derivation
+- [x] Calendar DST-correct in the location's zone (both transition dates in the spec set)
+- [x] Staff mgmt: invite via one-time link, deactivation immediate **and cascading to the resource** (§8.7, future appointments kept + reachable), 2FA-reset button live, admin-only gates enforced
+- [x] Sessions: 30 min idle / 12 h absolute, spec'd
+- [x] `Note` scratch model fully retired
+- [x] Deployed to the droplet; smoke test passed; demo seeds presentable
+- [x] Phase 2 entry TODOs re-recorded: staging destination, droplet two-role mirror, wildcard TLS (from Phase 0), buffer-tail rendering on the calendar (deferred from Step 6/7 — cosmetic only, the constraint already enforces buffers; land it with Phase 2's availability rendering, which must reason about buffer spans anyway)
+- [x] No secrets in Git history
 
 When every box is checked, Phase 1 is complete: the scheduling core exists, its guarantees are database-enforced and continuously verified, and Phase 2 (public booking + availability computation) builds on a calendar that is already correct.
+
+**Signed off 2026-10-01.** Main at `84a6810` (PRs #37, #38, #39 merged), deployed to the droplet. Each box was re-checked against fresh evidence, not the step PRs' self-reports:
+
+- **CI and suite:** CI green on main; 373 examples pass locally on `84a6810` as `openvisit_runtime` (`config/database.yml`), with the 7 Playwright system specs included.
+- **Isolation:** the `tenant_id` tables queried in the test DB match the expected list exactly, all ENABLE + FORCE RLS except `users` (`RLS_EXEMPT_TABLES = %w[users]`); `notes` is gone. Every Phase 1 table has its isolation spec. The `patients` RLS-disable breakage drill ran 2026-09-18 (PR #37).
+- **PHI:** dev-DB `patients.first_name`/`email` are ciphertext; `email` is the only deterministic column. Audit metadata keys are ids, dates, counts and status names only, in dev and in production.
+- **Secrets:** all 135 commits on every ref scanned; only spec-fixture passwords. `config/master.key` was never committed, and `.kamal/secrets` holds env/file references only.
+- **Deploy and TLS:** valid Let's Encrypt certs on `openvisit.ca`, `app.`, `clinic-a.` and `clinic-b.` (PR #38 registered the subdomains; before that the staff portal had never been reachable in production). HTTP 301s to HTTPS. The session cookie is `secure; httponly; samesite=lax`, and HSTS is set.
+- **Production smoke test (§8.5):** two tenants and their admins were created through the console invitation flow, since the production DB had no tenants. As the clinic-a admin: sign-in with TOTP enrollment, location, service, bookable, patient, then book, reschedule and cancel. Audited per tenant: clinic-a has `appointment.created/rescheduled/cancelled`, `patient.created/viewed/searched`, `calendar.viewed`, `login.succeeded`; clinic-b has `login.succeeded` and `patient.searched` with every `result_count` = 0, and `patients=0 appointments=0`.
+
+Follow-ups found during exit (not blockers; land with or before Phase 2 entry):
+- Production has no tenant/admin bootstrap task; this exit created both by hand in the console. Onboarding a real clinic needs a sanctioned path (rake task or admin surface), and the clinic's subdomain must be appended to `deploy.yml` `proxy.hosts` until the wildcard-TLS task lands.
+- Production HSTS is `max-age=63072000` without `includeSubDomains`, although the production config sets `subdomains: true` and a local probe of that config emitted it. Each host still sends its own header; find what drops the directive.
+- clinic-b has no location yet, so its calendar 404s (`Location.first!`). That's expected for an empty tenant, but the first-run experience for a new clinic should guide the admin to create a location.
+- Phase 0's checklist claimed "TLS valid on apex + `app.`" and "Two seeded tenants", but neither was true in production until this exit. Future exit gates should verify against production, not dev.
