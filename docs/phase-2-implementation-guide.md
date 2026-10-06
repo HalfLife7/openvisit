@@ -527,7 +527,7 @@ Order matters. Provisioning first is safe for the running version: it still conn
 
 ### 2.2 The `staging` Rails environment
 
-1. **Ignore per-environment credential keys first.** Add `/config/credentials/*.key` to `.gitignore`, next to `/config/master.key`, and commit that before anything else in this step. Today only `config/master.key` is ignored.
+1. **Ignore per-environment credential keys first.** Add `/config/credentials/*.key` to `.gitignore`, next to `/config/master.key`, and commit that before anything else in this step. Today only `config/master.key` is ignored. (`bin/rails credentials:edit --environment staging` also appends the specific key itself when it first creates it. The glob is belt and braces: it covers every future environment at once and doesn't depend on that automatic edit being committed.)
 2. `config/environments/staging.rb`:
    ```ruby
    # Staging is production-shaped (same image, same code paths) with its own
