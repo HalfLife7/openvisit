@@ -109,6 +109,8 @@ How clinics use it: the provider drops a "Book Now" link on their own website po
 
 **TLS certs:** wildcard certificates are **free** via Let's Encrypt (a nonprofit CA) — location is irrelevant, since a CA is a global service not priced by geography. Wildcard issuance uses the DNS-01 challenge (an automated DNS TXT record). With Option C you need **only one wildcard, `*.openvisit.ca`** — $0/year. (Paid commercial wildcards ~$70/yr exist but buy only warranties/trust seals not needed here.)
 
+> **Decided (Phase 2 decision round, 2026-10-05): per-host certificates through the pilot; the wildcard lands before self-serve clinic signup.** The origin design above is unchanged; only the certificate mechanics are deferred. kamal-proxy issues a free Let's Encrypt certificate per host listed in `deploy.yml` (HTTP-01, self-renewing), so onboarding a clinic means appending its host and deploying. Kamal can't issue a wildcard itself, loads provided certificates from secrets, and doesn't document wildcard host routing. The wildcard therefore means a separately owned DNS-01 renewal setup whose failure breaks every clinic at once, which isn't worth it for hand-onboarded design partners. Until it lands, HSTS stays host-only (no `includeSubDomains`). Details: `phase-2-build-order.md`, decision 2.
+
 **Custom-branded booking site — phasing:**
 - **v1 (Phase 2):** per-tenant theme settings on `clinic-abc.openvisit.ca` — logo upload, primary/accent colours.
 - **Premium end-state (later):** bring-your-own-domain (`book.clinicabc.com` CNAME'd to the platform, with automated ACME/Let's Encrypt TLS provisioning). Don't architect this away — but it's not v1.
@@ -136,6 +138,7 @@ The goal is **not logging PHI**, not encrypting logs — an encrypted log the ap
 - Production `log_level: :info` (`:debug` logs SQL bind values — another leak path). Short log retention via logrotate (weeks, not years — the audit table is the audit trail; logs are not).
 - **Error tracking: Sentry.** `send_default_pii` stays false (its default); Sentry respects `filter_parameters`; add a `before_send` scrubber as the last line (PHI can ride inside exception *messages*, e.g. interpolated validation errors) and enable server-side scrubbing with the PHI field list. Sentry SaaS is US-hosted — with scrubbing, no PHI should reach it, but list it as a **sub-processor in the DPA**; self-hosted Sentry is the escape hatch if a compliance review demands it.
 - Uptime monitoring (external ping service) supports the 99.9% SLO posture.
+- *Placement (decided 2026-10-05):* Sentry and uptime monitoring (including certificate-expiry checks) land in **Phase 2 Step 2, alongside staging** — before any public page exists, with the scrubber proven by a spec. See `phase-2-build-order.md`, decision 9.
 
 ### File storage
 **Active Storage → DigitalOcean Spaces, Toronto (TOR1)** — S3-compatible object storage in the same Canadian region as everything else ($5/mo for 250 GiB). Needed for clinic logos (Phase 2) and intake-form attachments (Phase 3); the latter are **PHI**, so the same residency requirement as the database applies, and Spaces-TOR1 satisfies it on one provider. Attachment access must go through authenticated, tenant-scoped, audited controller actions (signed URLs, never public buckets).
@@ -168,6 +171,8 @@ The goal is **not logging PHI**, not encrypting logs — an encrypted log the ap
 2. **The login identity is not the patient record.** In healthcare the clinic's chart *is* the patient — the custodian's source of truth — and a social login is just an authentication convenience that must **link to** that record. ⚠️ **Watch case:** a patient books as a guest, then later signs in with a personal Gmail/Apple ID whose email doesn't match what the clinic has on file → risk of two records for one human. So OAuth must **match-and-link to an existing patient record** (via verified email, or clinic-side linking), never blind-create a new one. Keep scopes minimal: `openid`, email, basic profile — nothing more.
 3. **Per-clinic patient accounts** (decided). One person who is a patient at clinic A *and* clinic B gets a separate account/record under each custodian. Simpler, better isolation, cleaner privacy story. A unified platform-level patient identity is explicitly *not* built — it would mean the platform itself holds the sensitive fact that person X is a patient at both clinics, which the clinics don't share with each other. Treat unification as a deliberate future decision, not a default.
 
+> **Decided for guest booking (Phase 2 decision round, 2026-10-05):** the public form collects first name, last name, email, phone and date of birth only — no health-card number, address, or free-text note (those come at the visit or via Phase 3 intake forms). A guest booking is **pending until email-confirmed**, holding its slot for 30 minutes (§6 holds). **No `Patient` row exists before confirmation**; the typed details are held separately, encrypted. On confirmation, the booking links to an existing chart only on an exact match of verified email + first name + last name + date of birth — email alone is not enough, because families share addresses — and anything else creates a new patient flagged for staff duplicate review, with a staff merge action. The guest is never told whether they matched, and typed details never overwrite the chart. Details from bookings never confirmed are deleted when the hold expires (lawyer question in §9). Details: `phase-2-build-order.md`, decisions 5–7.
+
 **2-step verification (decided): TOTP + recovery codes.** Enforced app-level TOTP for staff, *plus* single-use recovery codes — not TOTP alone. Without a recovery path, a lost/wiped phone locks a staff member out of PHI and forces a manual admin reset, which is itself a social-engineering attack vector. Design: generate 8–10 codes at enrollment, show once, store **hashed** (bcrypt/argon2), each consumable once, regenerable (invalidating the old set). Keep an admin-reset path for someone who loses phone *and* codes, gated behind strong identity verification and full audit logging. `rotp` handles the TOTP math (or `devise-two-factor` on Devise); recovery codes are just hashed tokens. Passkeys/WebAuthn are a stronger phishing-resistant upgrade later, but TOTP + recovery codes is the correct v1.
 
 > **As built (Phase 0 Step 7, 2026-07-07):** email/password + enforced TOTP + 10 single-use recovery codes shipped (social login still Phase 1–2). The admin 2FA-reset path is deliberately deferred to Step 8 so it lands *with* the audit logging it requires. Note the `users`-table RLS exemption recorded in §4's tenancy section — a consequence of flat-surface login being pre-tenant. Details: implementation guide, "Step 7 decisions."
@@ -177,6 +182,7 @@ The goal is **not logging PHI**, not encrypting logs — an encrypted log the ap
 - **SMS provider: Twilio** (familiar; pricing is roughly commoditized ~$0.0075/segment + ~$1/mo per number, so provider choice is low-stakes).
 - **Number/registration:** app-sent (A2P) messages to Canada need a registered/verified number — unverified toll-free numbers to the US/Canada are blocked, and 10DLC long codes need brand/campaign registration or face filtering/fees. A **verified toll-free number** is the simplest path for transactional reminders. Budget lead time for verification before relying on SMS in production.
 - **PHI stays out of the message body.** SMS is unencrypted and shows on lock screens; even "appointment at [clinic]" can reveal health information. Reminders carry only clinic name, date/time, and a link to the secure portal — never service, condition, or clinical detail. This is a PIPEDA/PHIPA safeguard and a sub-processor consideration for the DPA.
+- **Patient-facing email follows the same rule** (decided 2026-10-05), with one addition: the practitioner's name. Clinic name and location address, date/time, practitioner name, and links; never the service name or anything the patient typed. Inboxes get shared, previews show on lock screens, and a service name alone can reveal health information. Full details sit on the clinic-origin page behind the link. See `phase-2-build-order.md`, decision 8.
 
 ---
 
@@ -217,7 +223,7 @@ Real-time availability = (practitioner working hours ∩ room/equipment availabi
 
 1. Resolve **recurring shift rules** for that weekday, in the location's timezone (weekly baseline pattern, effective-dated, so patterns can change over time).
 2. Apply **date-specific exceptions** (vacation, one-off extra shift).
-3. Subtract **breaks** (unavailable sub-blocks within a shift).
+3. Subtract **breaks** (unavailable sub-blocks within a shift). *(Decided 2026-10-05: no separate break entity — a recurring break is the gap between same-day shift blocks and a one-off break is a partial-day exception, so this step is absorbed into steps 1–2.)*
 4. Subtract **existing reservations**, plus service buffers.
 5. Chunk remaining free time into bookable start-slots at the configured granularity, respecting lead-time and booking-horizon rules (§ config layering, below).
 
@@ -225,6 +231,8 @@ Rooms/equipment/selective-availability tags widen the intersection later — not
 
 ### Waitlist needs holds — and a hold IS a Reservation
 When a slot frees, a temporary hold prevents two waitlisted patients from claiming it — but the hold must live **inside the exclusion constraint's protection**, or an ordinary online booker can grab the slot while it's held. So a hold is not a separate entity: it's a **Reservation with `status: 'held'` and an `expires_at`**, created through the same table the constraint guards. It's either promoted to a real booking or expired by a cleanup job. (This is also why the constraint's predicate excludes only `cancelled`/expired statuses — `held` still blocks.)
+
+> **As built / decided (Phase 1 constraint; Phase 2 decision round, 2026-10-05):** the predicate is exactly `status <> 'cancelled'`. An exclusion constraint's predicate must be immutable, so it can't compare `expires_at` to `now()`, and an expired hold keeps blocking until it's flipped to `cancelled`. Expiry is therefore a lazy release of stale holds inside the booking transaction plus a periodic sweeper job. **Pending online bookings are the first users of holds** (Phase 2): a guest booking awaiting email confirmation holds its slot for 30 minutes. The waitlist reuses the same mechanism in Phase 4.
 
 ### Pricing & line items — snapshot at booking time
 Per-practitioner pricing (decided): a **Service** holds the clinic's default duration/buffer/price; **PractitionerService** carries optional per-practitioner overrides (e.g. new-grad RMT $110, 15-year RMT $135, clinic owner $150 — same service, different price per practitioner; null = inherit the service default).
@@ -284,7 +292,8 @@ PractitionerService  -> join: User(practitioner) x Service
 ShiftRule            -> belongs_to Practitioner, Location; recurring weekly pattern,
                           effective_from/to, local wall-clock time
 ShiftException       -> date-specific override (add or remove availability)
-Break                -> unavailable sub-block within a shift
+Break                -> DROPPED (Phase 2 decision, 2026-10-05): a recurring break is the gap
+                          between same-day ShiftRule blocks; a one-off break is a ShiftException
 
 Patient              -> belongs_to Tenant; PHI fields ENCRYPTED
 
@@ -328,7 +337,7 @@ Multi-tenancy (`acts_as_tenant` + RLS), auth + 2FA, tenant onboarding, audit log
 Practitioners, locations, services, internal staff calendar, appointments with DB-level overlap prevention, manual booking. No public site yet.
 
 **Phase 2 — Online booking**
-Branded public booking site, real-time availability, booking settings, email confirmations (SES). **Abuse protection for the anonymous booking surface:** rate limiting (rack-attack), and guest bookings treated as *pending until email-confirmed* (or at minimum confirmed-with-prominent-cancel-link) — an open write endpoint invites spam bookings, slot-squatting, and booking-as-harassment.
+Branded public booking site, real-time availability, booking settings, email confirmations (SES). **Abuse protection for the anonymous booking surface:** rate limiting (rack-attack), and guest bookings treated as *pending until email-confirmed* (or at minimum confirmed-with-prominent-cancel-link) — an open write endpoint invites spam bookings, slot-squatting, and booking-as-harassment. Also lands the basics of working hours (weekly blocks + date exceptions — availability can't be computed without them; rich shift management stays Phase 4), production database-role parity, staging, and error/uptime monitoring. Build order and the settled decision round (2026-10-05): `phase-2-build-order.md`.
 
 **Phase 3 — Communications** *(→ earliest real launch, see below)*
 Email + SMS reminders (SES + Twilio, driven by Solid Queue), CASL-compliant consent capture, secure client portal and messaging, intake forms (attachments → Spaces).
@@ -380,12 +389,14 @@ Velocity everywhere else; deliberate scrutiny on the isolation layer.
 - [x] *(Review round)* ~~Buffer ambiguity~~ → **reservations span service time + buffer**; reservations always derived through the Appointment (§6).
 - [x] *(Review round)* ~~Email provider~~ → **AWS SES** (superseding Postmark — volume too low to justify $15/mo; bounce-handling duties accepted, §5). ~~File storage~~ → **DO Spaces TOR1** (§5). ~~Logs/observability~~ → filter-don't-encrypt + Sentry with scrubbing (§5). ~~Platform billing~~ → **no patient payments / no Stripe Connect; manual-first via e-transfer or Payment Links; Stripe self-serve much later** (§7). ~~Launch marker~~ → **end of Phase 3** (§7). ~~Market~~ → **Ontario-first, Quebec explicitly out** (§3).
 - [x] *(Phase 0 Step 7 build)* ~~Fail-closed RLS on `users` vs. pre-tenant login on the flat `app.` surface~~ → **Option 3 hybrid**: `users` is the single sanctioned RLS exemption (app-layer scoping only); TOTP secrets and recovery-code digests live in separate fully-RLS'd tables; isolation meta-spec carries the exemption list. Admin 2FA-reset deferred to Step 8 (audit). Details in the implementation guide, "Step 7 decisions" (§4/§5 as-built notes).
+- [x] *(Phase 1 decision round, 2026-07-09)* ~~Phase 1 detail decisions~~ → appointment statuses **booked → arrived → completed, plus cancelled / no_show** (no `confirmed` until Phase 3 reminders; only `cancelled` frees the slot); staff sessions **30 min idle / 12 h absolute**; staging **at Phase 2 entry**. Details: `phase-1-implementation-guide.md`, decision record.
+- [x] *(Phase 2 decision round, 2026-10-05)* ~~Online-booking design questions~~ → production migrates at startup under separate owner credentials, dropped before the web server starts; **per-host TLS through the pilot**, wildcard before self-serve (§4); basic working hours with **breaks as gaps** (§6); staff may book outside working hours with a warning, the public surface never; **pending-until-confirmed with a 30-minute hold** (§6); no patient row before confirmation, **strict email + name + DOB matching**, unconfirmed details deleted at expiry (§5); minimal guest form (§5); patient email follows the SMS rule plus practitioner name (§5); Sentry + uptime monitoring with staging (§5). Details: `phase-2-build-order.md`, decision record.
 
 **Open:**
-- [ ] Confirm retention periods per profession/province with a **lawyer**; encode as configurable policy data (§5).
+- [ ] Confirm retention periods per profession/province with a **lawyer**; encode as configurable policy data (§5). Also confirm that an **unconfirmed online booking request** (guest details never confirmed by email) isn't a record the clinic must retain — Phase 2 deletes those details when the 30-minute hold expires.
 - [ ] Have a **lawyer** draft the DPA template; confirm HINP status under PHIPA (§3). Sub-processor list now includes: DigitalOcean (droplet + Spaces + managed PG), AWS (SES), Twilio, Sentry, Stripe.
-- [ ] Phase 1 detail docs to define: appointment lifecycle statuses (booked → confirmed → arrived → completed / cancelled / no-show), staff idle-session timeout, staging environment. *(Per-section deep-dive documents planned.)*
+- [ ] **Wildcard TLS + HSTS `includeSubDomains`** before self-serve clinic signup (§4; deferred by the Phase 2 decision round).
 
 ---
 
-*Next step: with the stack settled, the natural starting point is Phase 0 — standing up the multi-tenancy and isolation foundation and proving it with boundary-crossing tests before any feature lands on top.*
+*Status (2026-10-05): Phases 0 and 1 are complete (Phase 1 signed off 2026-10-01). Next is Phase 2 — online booking — per `phase-2-build-order.md`, whose decision round is settled; `phase-2-implementation-guide.md` comes next.*
