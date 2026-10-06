@@ -17,7 +17,7 @@ You are building **Phase 2 (online booking) of a multi-tenant healthcare schedul
 3. **Every controller action that reads or writes patient data calls `Audit.record`**, now including public-surface actions. Metadata carries ids, counts, dates and status names only, **never PHI**, and never the subject's own id (it's already in `subject_id`).
 4. **Every migration adding a PHI field also updates `config.filter_parameters`.** Log ids, never attributes; never `.inspect` a model with encrypted fields.
 5. **Encrypted fields flow through the `KeySource` seam** (`config/initializers/encryption.rb`). Deterministic mode only for fields queried with `where`. Any new key material (this phase adds one HMAC key) is derived inside `KeySource`, never read from ENV or credentials anywhere else.
-6. **Background jobs touching tenant data include `TenantScopedJob`** (first argument = `tenant_id`), and **pass ids, never records**. See the guide-level decision on job arguments below: a record argument is located *before* `around_perform` runs, with the acts_as_tenant layer switched off.
+6. **Background jobs touching tenant data include `TenantScopedJob`** (first argument = `tenant_id`), and **pass ids, never records**. See the guide-level decision on job arguments below: a record argument is located *before* `around_perform` runs, with the acts_as_tenant layer switched off. From Step 6, guards in `TenantScopedJob` and `ApplicationMailer` enforce this.
 7. **Every anonymous endpoint is throttled from the commit that creates it**, and never reveals whether a patient or email exists.
 8. **Tenant-controlled content is untrusted on the public page.** Validate strictly (hex colours, raster images), escape always, never `html_safe`/`raw` on tenant data.
 9. **Timezone discipline (unchanged):** timestamps are `timestamptz` instants; the location's IANA zone is used only at the edges. Working hours are the one new exception and are *stored* as local wall-clock minutes, because "9am every Monday" must stay 9am across DST. Never `Time.parse` server-side without a zone, and never assume a day is 24 hours.
@@ -69,7 +69,7 @@ Decisions 1–9 are the build order's pre-step round. The full wording and reaso
 
 ### Guide-level design decisions (made writing this document — flag disagreement before the affected step)
 
-- **Job arguments are ids, never records (all steps).** Verified against the installed gems while writing this guide: ActiveJob deserializes arguments (`deserialize_arguments_if_needed`) *before* `around_perform` callbacks run, and globalid 1.4 locates records through `UnscopedLocator`, which calls `Model.unscoped`. That switches off acts_as_tenant's default scope. So a record argument is loaded with the ORM tenant layer **off** and no RLS setting. For an RLS'd table that fails closed (`RecordNotFound`); for `users`, which has no RLS, it silently succeeds. That's why today's `PasswordsMailer.reset(user).deliver_later` works at all. Rule: tenant-scoped jobs take `(tenant_id, *ids)` and load records inside `perform`.
+- **Job arguments are ids, never records (all steps).** Verified against the installed gems while writing this guide: ActiveJob deserializes arguments (`deserialize_arguments_if_needed`) *before* `around_perform` callbacks run, and globalid 1.4 locates records through `UnscopedLocator`, which calls `Model.unscoped`. That switches off acts_as_tenant's default scope. So a record argument is loaded with the ORM tenant layer **off** and no RLS setting. For an RLS'd table that fails closed (`RecordNotFound`); for `users`, which has no RLS, it silently succeeds. That's why today's `PasswordsMailer.reset(user).deliver_later` works at all. Rule: tenant-scoped jobs take `(tenant_id, *ids)` and load records inside `perform`. From Step 6 the rule enforces itself (§6.6): `TenantScopedJob` refuses record arguments, at enqueue and again at perform, and plain `deliver_later` raises.
 - **Audit actors (settled in Step 1, not Step 7).** The build order says to settle the non-user actor shape in the first step that needs it. That turns out to be Step 1, because the tenant bootstrap task has no signed-in user. Vocabulary: `actor_type` is `"User"` (signed-in staff), `"BookingRequest"` (an anonymous guest, identified by their request, from Step 7), or `"System"` (`Audit::SYSTEM`, `actor_id` 0: operator tasks, the expiry sweeper, the email webhook).
 - **`/up` verifies the database role (Step 1).** The health check that gates every Kamal deploy fails with 503 if the app is connected as a superuser, as a role with `BYPASSRLS`, as a table owner, or with UPDATE/DELETE on `audit_entries`. A misconfigured deploy then never goes live, and the old container keeps serving.
 - **Staging is its own Rails environment, `RAILS_ENV=staging`, with its own credentials (Step 2).** Sharing production's `RAILS_MASTER_KEY` would mean a shared `secret_key_base`, and the staff session cookie is a signed `Session` id. A staging cookie for session 3 would then verify on production and resume production's session 3. Separate credentials also mean separate encryption keys. `config/environments/staging.rb` loads `production.rb` and overrides hostnames.
@@ -1689,7 +1689,69 @@ class TenantMailDeliveryJob < ApplicationJob
 end
 ```
 
-### 6.6 Suppression
+### 6.6 The ids-only rule enforces itself: two guards
+
+Until now, "ids, never records" has been a convention backed by a grep. Two small guards make breaking it fail loudly in dev and in the specs, the same way `Reservation.derive` and Step 5's Active Storage guard turn conventions into errors. (Developer-approved addition, 2026-10-06.)
+
+**Guard 1 — `TenantScopedJob` refuses record arguments.** In `app/jobs/concerns/tenant_scoped_job.rb`, add the check and call it in two places. At enqueue, the error points at the line that queued the job. At the top of `around_perform`, it catches the one path that skips enqueue callbacks: `ActiveJob.perform_all_later` pushes jobs onto the queue **without running enqueue callbacks** (verified in activejob 8.1.4). The rest of the `around_perform` body is unchanged.
+
+```ruby
+module TenantScopedJob
+  extend ActiveSupport::Concern
+
+  included do
+    # Ids, never records (Phase 2 guide decision). A record argument is
+    # located by GlobalID's UnscopedLocator BEFORE around_perform sets the
+    # tenant: the acts_as_tenant layer is off, and for users (no RLS)
+    # nothing checks the tenant at all. Refused at enqueue (the error points
+    # at the caller) and again at perform (perform_all_later skips enqueue
+    # callbacks).
+    before_enqueue { |job| TenantScopedJob.refuse_records!(job) }
+
+    around_perform do |job, block|
+      TenantScopedJob.refuse_records!(job)
+      tenant = Tenant.find(job.arguments.first)
+      # … unchanged: transaction + set_config + ActsAsTenant.with_tenant …
+    end
+  end
+
+  def self.refuse_records!(job)
+    return unless record_argument?(job.arguments)
+    raise ArgumentError, "#{job.class.name}: pass ids, not records — tenant-scoped jobs load their records inside perform"
+  end
+
+  # Anything GlobalID would serialize, at any depth.
+  def self.record_argument?(value)
+    case value
+    when GlobalID::Identification then true
+    when Array then value.any? { |item| record_argument?(item) }
+    when Hash  then value.any? { |key, item| record_argument?(key) || record_argument?(item) }
+    else false
+    end
+  end
+end
+```
+
+**Guard 2 — plain `deliver_later` raises.** `app/jobs/refused_mail_delivery_job.rb`:
+
+```ruby
+# Plain deliver_later is banned (Phase 2 Step 6): ActionMailer's own job
+# would locate record arguments with no tenant set. ApplicationMailer points
+# delivery_job here, so a stray deliver_later fails loudly in dev and in the
+# specs instead of quietly working by accident (as the password reset did).
+# Not an ApplicationJob, so the Step 7 job meta-spec doesn't apply to it.
+class RefusedMailDeliveryJob < ActionMailer::MailDeliveryJob
+  before_enqueue do |job|
+    raise ArgumentError, "Use #{job.arguments.first}.deliver_later_for(:action, record) instead of deliver_later"
+  end
+end
+```
+
+In `ApplicationMailer`, add `self.delivery_job = RefusedMailDeliveryJob`. `deliver_now` stays available: `TenantMailDeliveryJob` calls it inside its tenant context, and Step 9's sweep checks that nothing else does.
+
+**Ordering:** guard 2 lands in the same commit as switching `Staff::PasswordsController#create` to `deliver_later_for` (§6.9). Until that switch, the password reset is the one plain `deliver_later` in the app, and guard 2 would break it.
+
+### 6.7 Suppression
 
 **Key.** In `KeySource`:
 
@@ -1741,7 +1803,7 @@ ActionMailer::Base.register_interceptor(SuppressionInterceptor)
 
 **Staff-visible flags:** `add_column :patients, :email_bounced_at, :timestamptz` and the same on `users`. `Patient` clears it when the email changes (`before_save { self.email_bounced_at = nil if will_save_change_to_email? }`); `User` does the same for `email_address`. The patient page shows "Email to this address bounced on <date>; confirm it with the patient"; the staff list shows "Email bounced".
 
-### 6.7 The SNS webhook
+### 6.8 The SNS webhook
 
 Gemfile: `gem "aws-sdk-sns", require: false` (for `Aws::SNS::MessageVerifier`). Route, inside the existing `app.` constraint block but **outside** `scope module: :staff`: `post "webhooks/ses" => "webhooks/ses#create"`. Throttle it in `rack_attack.rb`: `throttle("webhooks/ses/ip", limit: 300, period: 1.minute) { |req| req.ip if req.path == "/webhooks/ses" }`.
 
@@ -1845,7 +1907,7 @@ end
 
 SNS retries deliveries, so processing must be idempotent. The `next if …bounced_at` guards and the upsert make it so.
 
-### 6.8 The first senders: staff mail
+### 6.9 The first senders: staff mail
 
 - **`StaffMailer#invitation(user)`**: `@tenant = user.tenant`. Subject "You're invited to <clinic name> on openvisit". The body contains the link `edit_invitation_url(token: user.generate_token_for(:invitation), **Hosts.url_options(Hosts.staff))` and its 7-day expiry.
   - `Staff::UsersController#create` now calls `StaffMailer.deliver_later_for(:invitation, @user)` and redirects to the users list with "Invitation emailed to <address>".
@@ -1858,6 +1920,12 @@ The existing audit events (`user.invited`, etc.) are unchanged. Sending mail is 
 
 ### Specs to write
 
+- `spec/isolation/job_isolation_spec.rb`: extend it with the guard 1 cases. Write them red first: today all of these enqueue or run happily.
+  - Define a probe `RecordArgProbeJob` that includes `TenantScopedJob` with `def perform(_tenant_id, *_ignored); end`. It must accept extra arguments: with the existing one-argument probe, a second argument fails with "wrong number of arguments", and the spec would pass for the wrong reason.
+  - `perform_later(tenant.id, patient)` raises `ArgumentError` matching `/pass ids, not records/`, and so does the record nested in an array or a hash.
+  - `perform_later(tenant.id, patient.id)` enqueues. Include `ActiveJob::TestHelper` so the test adapter is active.
+  - The perform-time check: `ActiveJob.perform_all_later(RecordArgProbeJob.new(tenant.id, user))` enqueues (it skips the callbacks), and `perform_enqueued_jobs` then raises the same error. Use a `User` here: the RLS-exempt table is the case nothing else would catch.
+- `spec/mailers/refused_mail_delivery_job_spec.rb`: `PasswordsMailer.reset(user).deliver_later` raises `ArgumentError` mentioning `deliver_later_for`; `PasswordsMailer.deliver_later_for(:reset, user)` enqueues `TenantMailDeliveryJob`.
 - `spec/jobs/tenant_mail_delivery_job_spec.rb`: performing delivers one message for a record that lives in an RLS'd table (use a `Patient` with a throwaway test mailer defined in the spec); it refuses a non-`ApplicationMailer` class; a job carrying another tenant's id can't find the record (`RecordNotFound`). That last case is isolation in mail form.
 - `spec/mailers/application_mailer_spec.rb`: `X-SES-MESSAGE-TAGS` contains `tenant=<id>`; the configuration-set header appears when the env var is set; a mailer action without `@tenant` raises.
 - `spec/mailers/staff_mailer_spec.rb` and the updated `spec/mailers/passwords_mailer_spec.rb`: links point at the staff host (first label `app`) and resolve to the right routes; the invitation token from the email works once.
@@ -1873,7 +1941,10 @@ The existing audit events (`user.invited`, etc.) are unchanged. Sending mail is 
 
 ### Gotchas
 
-- **`deliver_later` is banned.** Always use `deliver_later_for`. A `git grep -n "deliver_later\b" app/` should find only `deliver_later_for`'s own definition.
+- **`deliver_later` is banned, and guard 2 enforces it.** Always use `deliver_later_for`. Step 9's grep stays as a backstop.
+- **Keep both guard 1 checks.** The enqueue check gives the useful error; the perform check is the only thing that sees jobs pushed with `perform_all_later`.
+- **Jobs that wait for the transaction to commit run their enqueue callbacks at COMMIT** (verified in activejob 8.1.4: the deferred enqueue wraps the callbacks). `TenantMailDeliveryJob` and `PurgeUnattachedBlobJob` are such jobs. For them, a guard 1 error surfaces when the request's transaction commits, not on the `perform_later` line. The backtrace still names the job.
+- **Don't route around guard 1** by passing `record.to_global_id.to_s` or a record serialized some other way. That's still a record handle resolved without a tenant. Pass the plain id.
 - **Never pass the address to a log line or audit metadata**, including in the webhook. Message ids and patient ids are fine.
 - **Verify `enqueue_after_transaction_commit` under transactional tests early.** Write the "inviting enqueues the job" spec first. If the job never appears, read the installed ActiveJob's `EnqueueAfterTransactionCommit` and pick the matching test strategy. Don't drop the setting: production needs it.
 - SES's sandbox silently refuses unverified recipients (the send errors with `MessageRejected`). On staging, use verified addresses or the mailbox simulator.
@@ -2230,7 +2301,7 @@ expire_pending_bookings:
 
 Development has no Solid Queue supervisor; run `ExpirePendingBookingsJob.perform_now` from a console when walking through expiry.
 
-**Job meta-spec** (lands here, with the first job that is tenant-free on purpose): `spec/isolation/job_tenancy_spec.rb` eager-loads the app (`Rails.application.eager_load!`) and asserts every `ApplicationJob` descendant **defined under `app/jobs/`** includes `TenantScopedJob`, except an explicit allowlist `%w[ExpirePendingBookingsJob]` with a comment explaining why. It also checks the allowlist for stale entries, mirroring `RLS_EXEMPT_TABLES`. Filter by source file (`Object.const_source_location(job.name)&.first&.start_with?(Rails.root.join("app/jobs").to_s)`): `spec/isolation/job_isolation_spec.rb` defines `ForgetfulProbeJob` *without* the concern on purpose, and it must not trip this spec.
+**Job meta-spec** (lands here, with the first job that is tenant-free on purpose): `spec/isolation/job_tenancy_spec.rb` eager-loads the app (`Rails.application.eager_load!`) and asserts every `ApplicationJob` descendant **defined under `app/jobs/`** includes `TenantScopedJob`, except an explicit allowlist `%w[ExpirePendingBookingsJob]` with a comment explaining why. It also checks the allowlist for stale entries, mirroring `RLS_EXEMPT_TABLES`. Filter by source file (`Object.const_source_location(job.name)&.first&.start_with?(Rails.root.join("app/jobs").to_s)`): `spec/isolation/job_isolation_spec.rb` defines `ForgetfulProbeJob` *without* the concern on purpose, and it must not trip this spec. This spec complements Step 6's guard 1. The guard checks *what* a tenant job is handed; this spec checks that every job *is* a tenant job, or is on the allowlist.
 
 ### Specs to write
 
@@ -2611,7 +2682,7 @@ In the PR body, produce and check:
 - The exemption list is still exactly `%w[users]`. Every new tenant-owned table has its `spec/isolation/*_isolation_spec.rb`. The job meta-spec's allowlist is still exactly `%w[ExpirePendingBookingsJob]`.
 - One breakage drill on `booking_requests`: in a test-DB psql session, `ALTER TABLE booking_requests DISABLE ROW LEVEL SECURITY` → the suite goes red in the right places → `bin/prepare_test`.
 - Sweeps (judgment applies; explain any hits):
-  - `git grep -nE "deliver_later\b|deliver_now" app/` — only `deliver_later_for` and the job;
+  - `git grep -nE "deliver_later\b|deliver_now" app/` — only `deliver_later_for` and the job. Guard 2 already raises on `deliver_later`; this is the backstop, and the only check on `deliver_now`;
   - `git grep -n "request.host" app/`;
   - `git grep -nE "html_safe|raw\(" app/views app/helpers`;
   - `git grep -n "inspect\|to_json" app/ | grep -iE "patient|booking"`;
