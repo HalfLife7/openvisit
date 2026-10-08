@@ -251,8 +251,9 @@ if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
 fi
 
 # Drop the owner credentials before anything else runs: Puma (with Solid
-# Queue inside it), and every `kamal app exec` command, hold only the
-# runtime login.
+# Queue inside it) and every `kamal app exec` run without --reuse hold only
+# the runtime login. `docker exec` sessions (the --reuse aliases: console,
+# shell, dbc) skip this script and can read them; accepted (Step 1 gotchas).
 unset OPENVISIT_OWNER_DB_USER OPENVISIT_OWNER_DB_PASSWORD
 
 exec "${@}"
@@ -483,7 +484,7 @@ Order matters. Provisioning first is safe for the running version: it still conn
    - `bin/kamal app exec 'bin/rails runner "puts ActiveRecord::Base.connection.select_value(%q(SELECT current_user))"'` → `openvisit_runtime`
    - RLS is live in production for the first time: `bin/kamal dbc`, then `SELECT count(*) FROM patients;` → `0` (no tenant set: fail closed) and `SELECT count(*) FROM tenants;` → `2`
    - sign in as the clinic-a admin, open the calendar and a patient; the audit rows appear as before.
-6. **Rollback:** if the new container fails `/up`, Kamal never switches traffic to it. If something breaks after the switch, `bin/kamal rollback <previous version>` works, because the old image connects as `postgres`, which still exists unchanged.
+6. **No rollback for this deploy; fix forward.** If the new container fails `/up`, Kamal never switches traffic to it and the old one keeps serving. After the switch, `bin/kamal rollback` does **not** work: it boots the old image with the *current* `deploy.yml` env, which no longer carries `POSTGRES_PASSWORD`, so the old image can't log in. Production holds demo data only, so fix forward instead (or reset the database). *(Review fix, 2026-10-07.)*
 
 ### Specs to write
 
@@ -567,6 +568,7 @@ Order matters. Provisioning first is safe for the running version: it still conn
    ```
    `staging.rb` overrides `config.hosts` (shown above) and inherits the `/up` exclusion.
 7. Development and test set `config.x.public_domain = "lvh.me"`. Development also sets `config.x.public_port = 3000` and `config.x.public_protocol = "http"`; test sets protocol `"http"`. Production and staging set protocol `"https"`.
+8. **Every `config.x` key gets a default in `config/application.rb`**, so each environment overrides a real value: `config.x.public_port = nil` (and, from Step 8, `config.x.pilot_notice = false`). An unset `config.x` key does **not** read as `nil`. It returns an empty `ActiveSupport::OrderedOptions`, which is truthy and survives `.compact`. Without the default, every URL built by `Hosts.url_options` in production, staging and test comes out as `https://host:{}/…` (verified on railties 8.1.4). *(Review fix, 2026-10-07.)*
 
 ### 2.3 `Hosts` — the one place absolute URLs get their host
 
@@ -583,8 +585,11 @@ module Hosts
 
   # For url helpers: Hosts.url_options(Hosts.clinic(tenant))
   def self.url_options(host)
+    # public_port is nil outside development only because config/application.rb
+    # declares it (§2.2 item 8): an UNSET config.x key is an empty
+    # OrderedOptions, which .compact keeps and the URL renders as ":{}".
     { host:, protocol: Rails.configuration.x.public_protocol,
-      port: Rails.configuration.x.public_port }.compact   # config.x returns nil for unset keys
+      port: Rails.configuration.x.public_port }.compact
   end
 end
 ```
@@ -687,9 +692,9 @@ Gemfile (default group): `gem "sentry-ruby"` and `gem "sentry-rails"`.
 
 ```ruby
 # Sentry settings (plan §5, Phase 2 decision 9). PHI must never reach
-# Sentry: send_default_pii stays false, request bodies, cookies and query
-# strings are dropped, local variables and breadcrumbs are off, and
-# before_send redacts what remains.
+# Sentry: send_default_pii stays false, request bodies, cookies, query
+# strings and exception messages are dropped, local variables and
+# breadcrumbs are off, and before_send scrubs URL tokens and what remains.
 module SentryConfig
   def self.apply(config)
     config.environment            = Rails.env
@@ -705,37 +710,62 @@ end
 `app/models/sentry_scrubber.rb`:
 
 ```ruby
-# Last line of defense before an event leaves the app (plan §5): PHI can
-# ride inside exception messages (library errors, Postgres DETAIL lines).
+# Last line of defense before an event leaves the app (plan §5).
+#
+# Exception messages are DROPPED, not redacted: PHI rides inside them
+# (library errors, Postgres DETAIL lines echoing row values), and no pattern
+# can reliably find a patient's name in free text. Sentry keeps the
+# exception class and the backtrace; the full message stays in the server's
+# own log, found by the event's timestamp and class.
+#
+# URL path segments of 20+ characters are replaced too: ids are short, while
+# every token this app puts in a path is long (invitation, password reset,
+# booking confirmation and cancellation). A token in Sentry is a working
+# link in a third party's hands.
 module SentryScrubber
   EMAIL  = /[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}/i
   DATE   = /\b\d{4}-\d{2}-\d{2}\b/              # ISO dates, dates of birth included
   PHONE  = /(?:\+?\d[\s().-]*){7,}/
-  PG_ROW = /(Failing row contains|DETAIL:|Key \().*/m  # Postgres echoes row values
+  TOKEN_SEGMENT = %r{[^/]{20,}}
 
   def self.scrub(event)
     if (request = event.request)
       request.data = nil
       request.cookies = nil
       request.query_string = nil
-      request.url = request.url.to_s.split("?").first
+      request.url = scrub_url(request.url)
       request.headers = request.headers.to_h.slice("Host", "User-Agent", "Content-Type")
     end
     event.user = {}
     filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
     event.extra = filter.filter(event.extra.to_h)
     event.contexts = filter.filter(event.contexts.to_h)
-    event.exception&.values&.each { |value| value.value = redact(value.value) }
+    event.exception&.values&.each { |value| value.value = "[message removed]" }
+    # capture_message text is written in our code, so it's kept, but still
+    # redacted in case someone interpolates a value into it.
     event.message = redact(event.message) if event.respond_to?(:message) && event.message.is_a?(String)
     event
   end
 
+  # Path only: the host must survive (a bare "/[^/]{20,}" would eat it).
+  def self.scrub_url(url)
+    uri = URI.parse(url.to_s)
+    uri.query = nil
+    uri.fragment = nil
+    uri.path = uri.path.gsub(TOKEN_SEGMENT, "REDACTED")
+    uri.to_s
+  rescue URI::Error
+    nil
+  end
+
   def self.redact(text)
     return text if text.nil?
-    text.to_s.gsub(PG_ROW, "[REDACTED DB DETAIL]").gsub(EMAIL, "[EMAIL]").gsub(DATE, "[DATE]").gsub(PHONE, "[NUMBER]")
+    text.to_s.gsub(EMAIL, "[EMAIL]").gsub(DATE, "[DATE]").gsub(PHONE, "[NUMBER]")
   end
 end
 ```
+
+`scrub_url` was checked on the installed Ruby: a 43-character booking token and a signed invitation token both become `REDACTED`, `/patients/12/edit` is untouched, and the host is kept. *(Review fix, 2026-10-07: the first draft regex-redacted exception messages, which left names like "Jane Doe" in place and could not pass its own spec.)*
 
 > The attribute names above (`event.request.data`, `exception.values[].value`, and so on) match sentry-ruby 5.x's event interfaces. Verify them against the installed gem's `Sentry::RequestInterface` / `Sentry::SingleExceptionInterface` before relying on them. The spec below is what proves the scrubber, not this snippet.
 
@@ -769,12 +799,13 @@ rack-attack throttles by client IP. With `ssl: true`, kamal-proxy does **not** f
 ### Specs to write
 
 - `spec/config/production_config_spec.rb`: add a staging probe (same child-process approach, `RAILS_ENV=staging`). Assert HSTS is host-only, `/up` over plain HTTP is 200, and the mailer host is `app.staging.openvisit.ca`. For both environments, a request with `Host: evil.example` gets 403 (blocked host), and `/up` with an arbitrary Host header still gets 200. The staging probe needs staging credentials to boot; if they can't be present in CI (keyless by design), boot it with `SECRET_KEY_BASE_DUMMY=1` exactly like the production probe.
-- `spec/models/hosts_spec.rb`: in test, `Hosts.staff == "app.lvh.me"`, `Hosts.clinic(tenant) == "clinic-a.lvh.me"`, and `url_options` carries the protocol.
+- `spec/models/hosts_spec.rb`: in test, `Hosts.staff == "app.lvh.me"`, `Hosts.clinic(tenant) == "clinic-a.lvh.me"`, and `Hosts.url_options(Hosts.staff)` **equals exactly** `{ host: "app.lvh.me", protocol: "http" }` (no `:port` key). Also build one real URL with it and assert the full string, e.g. `"http://app.lvh.me/"`. That is what catches the `:{}` port.
 - `spec/models/tenant_spec.rb`: `staging` is reserved.
 - `spec/models/sentry_scrubber_spec.rb`, which is the decision-9 proof. Initialize Sentry in the spec with a dummy DSN and `SentryConfig.apply` (use `Sentry::TestHelper`'s `setup_sentry_test` / `sentry_events` / `teardown_sentry_test` if the installed version provides them; otherwise a `Sentry::DummyTransport`). Then:
   1. Capture an exception whose message contains `Jane Doe jane.doe@example.com 1984-03-07 416-555-0142`, plus a Postgres-style `DETAIL: Failing row contains (…)`.
   2. Capture an event carrying a Rack env for `POST /patients?q=Doe` with form params `first_name=Jane` and a session cookie.
-  3. Serialize each outgoing event (`event.to_hash.to_json`) and assert it contains none of `Jane`, `Doe`, `jane.doe@example.com`, `1984-03-07`, `416-555-0142`, the query string, or the cookie value.
+  3. Capture an exception raised while handling `GET /confirmations/<SecureRandom.urlsafe_base64(32)>` on a clinic host.
+  4. Serialize each outgoing event (`event.to_hash.to_json`) and assert it contains none of `Jane`, `Doe`, `jane.doe@example.com`, `1984-03-07`, `416-555-0142`, the query string, the cookie value, or the token. Assert it **does** still contain the exception class name, the clinic host, and `/confirmations/REDACTED`, so the event stays useful.
 
 ### Gotchas
 
@@ -1034,7 +1065,7 @@ end
 resource :booking_settings, only: %i[ edit update ]
 ```
 
-- **`Staff::WorkingHoursController`** (`before_action :require_admin`): look up `@user = User.booking_candidates.find(params[:user_id])` and `@resource = Resource.practitioner.find_by!(user: @user)`. A non-bookable user 404s; the page says "make them bookable first" via the users list. Use `@location = Location.order(:id).first`.
+- **`Staff::WorkingHoursController`** (`before_action :require_admin`): look up `@user = User.booking_candidates.find(params[:user_id])` and `@resource = Resource.active.practitioner.find_by!(user: @user)` (`.active`, or a user removed from booking still resolves). A non-bookable user 404s; the page says "make them bookable first" via the users list. Use `@location = Location.order(:id).first`.
   - `edit` shows seven weekday rows (Monday first, matching the calendar), each with up to three start/end pairs (`<input type="time" step="900">`), prefilled from the rules effective today. Below that, an "Effective from" date (default today, local) and a list of upcoming (future-dated) rules and exceptions.
   - `update` parses `params[:blocks]` (shape `blocks[<wday>][][start]` / `[end]`, `"HH:MM"`), drops blank pairs, converts to minutes, builds `WeeklySchedule::Block`s and calls `WeeklySchedule.replace!`. `Overlap` and `PastDate` re-render 422 with the message beside the form.
 - **`Staff::ShiftExceptionsController`** (admin): `create` takes date, kind (offered as "Day off", "Out part of the day", "Extra hours"; the first two map to `unavailable`, the third to `available` with the location set) and times; `destroy` removes one. No edit: delete and re-add. Foreign or out-of-scope ids 404.
@@ -1409,18 +1440,25 @@ Models:
 
 ```ruby
 @current_tenant.assign_attributes(branding_params)   # colours
+# Every check runs BEFORE any side effect. The request transaction commits
+# even when this action re-renders 422, so a failure after detach or upload
+# would keep a removed logo or orphan an uploaded file.
+@current_tenant.validate!                            # colours: RecordInvalid → 422, nothing changed
+removing = params[:remove_logo] == "1"
+# upload! checks type and size before it creates or uploads anything.
+new_blob = TenantFile.upload!(params[:logo], allowed_types: TenantFile::RASTER_IMAGES,
+                              max_bytes: 1.megabyte) if params[:logo].present? && !removing
 old_blob = @current_tenant.logo.blob if @current_tenant.logo.attached?
-if params[:remove_logo] == "1"
-  @current_tenant.logo.detach                        # drops the attachment row, keeps the blob
-elsif params[:logo].present?
-  @current_tenant.logo.attach(TenantFile.upload!(params[:logo],
-    allowed_types: TenantFile::RASTER_IMAGES, max_bytes: 1.megabyte))
+if removing
+  @current_tenant.logo.detach                        # deletes the attachment row immediately, keeps the blob
+elsif new_blob
+  @current_tenant.logo.attach(new_blob)
 end
 @current_tenant.save!
 PurgeUnattachedBlobJob.perform_later(@current_tenant.id, old_blob.id) if old_blob && old_blob != @current_tenant.logo.blob
 ```
 
-Rescue `TenantFile::Rejected` and `ActiveRecord::RecordInvalid` and re-render 422 with the message. Branding isn't patient data: no audit.
+Rescue `TenantFile::Rejected` and `ActiveRecord::RecordInvalid` and re-render 422 with the message. Branding isn't patient data: no audit. *(Review fix, 2026-10-07: the first draft validated the colours last, so "Remove logo" plus an invalid colour returned 422 but still removed the logo.)*
 
 ### 5.5 The public surface's structure
 
@@ -1559,6 +1597,8 @@ Development only: brand colours for both tenants (visibly different), `online_bo
   - replacing enqueues `PurgeUnattachedBlobJob` with the old blob id;
   - the job purges an unattached blob and leaves an attached one;
   - an invalid colour → 422;
+  - "Remove logo" with an invalid colour → 422, and the logo is **still attached**;
+  - a new file with an invalid colour → 422, and no `active_storage_blobs` row was created;
   - a rejected file → 422 with the message;
   - practitioner/reception are redirected;
   - clinic B's tenant row is unchanged.
@@ -1913,6 +1953,11 @@ SNS retries deliveries, so processing must be idempotent. The `next if …bounce
   - `Staff::UsersController#create` now calls `StaffMailer.deliver_later_for(:invitation, @user)` and redirects to the users list with "Invitation emailed to <address>".
   - **The display-once page (`invitation.html.erb`, `show_invitation_link_for`) is deleted.** The admin no longer ever sees an invitation token, which is a small security improvement on top of the Phase 1 promise of "emailed instead of displayed — no rework".
   - `regenerate_invitation` keeps rotating the placeholder password, which revokes old links, and then emails a fresh one ("Resend invitation").
+  - **The token is now minted when the job runs, not when the admin clicks.** A resend can wait in the queue (backlog, deploy restart, SMTP retry) while the invitee accepts the first email. A token minted after that, from the new password salt, would be a working password-set link for a live account, which is exactly what Phase 1's `invitation_pending?` gate on regeneration exists to prevent. Two guards:
+    - `StaffMailer#invitation` sets `@tenant`, then returns without calling `mail` unless `user.active? && user.invitation_pending?`. A mailer action that never calls `mail` delivers nothing (verified on actionmailer 8.1.4, with an `after_action` setting headers).
+    - `Staff::InvitationsController#set_user_by_token` 404s unless `@user&.active? && @user.invitation_pending?`, not just `active?`.
+
+    *(Review fix, 2026-10-07.)*
 - **`PasswordsMailer#reset(user)`**: sets `@tenant = user.tenant`; links via `Hosts.url_options(Hosts.staff)`; `Staff::PasswordsController#create` sends with `PasswordsMailer.deliver_later_for(:reset, user)`. The response text stays identical whether or not the account exists.
 - **`TenantBootstrap`** emails the invitation through `StaffMailer` (the job enqueues after the bootstrap transaction commits) and prints "Invitation emailed to <address>" instead of the link.
 
@@ -1928,7 +1973,7 @@ The existing audit events (`user.invited`, etc.) are unchanged. Sending mail is 
 - `spec/mailers/refused_mail_delivery_job_spec.rb`: `PasswordsMailer.reset(user).deliver_later` raises `ArgumentError` mentioning `deliver_later_for`; `PasswordsMailer.deliver_later_for(:reset, user)` enqueues `TenantMailDeliveryJob`.
 - `spec/jobs/tenant_mail_delivery_job_spec.rb`: performing delivers one message for a record that lives in an RLS'd table (use a `Patient` with a throwaway test mailer defined in the spec); it refuses a non-`ApplicationMailer` class; a job carrying another tenant's id can't find the record (`RecordNotFound`). That last case is isolation in mail form.
 - `spec/mailers/application_mailer_spec.rb`: `X-SES-MESSAGE-TAGS` contains `tenant=<id>`; the configuration-set header appears when the env var is set; a mailer action without `@tenant` raises.
-- `spec/mailers/staff_mailer_spec.rb` and the updated `spec/mailers/passwords_mailer_spec.rb`: links point at the staff host (first label `app`) and resolve to the right routes; the invitation token from the email works once.
+- `spec/mailers/staff_mailer_spec.rb` and the updated `spec/mailers/passwords_mailer_spec.rb`: links point at the staff host (first label `app`), parse with `URI` on the default port (no `:{}`), and resolve to the right routes; the invitation token from the email works once. **Late resend:** enqueue a resend, accept the invitation, then perform the queued job → nothing is delivered; and a token minted with `generate_token_for(:invitation)` after acceptance → `GET` and `PATCH` on the invitation 404.
 - `spec/models/email_suppression_spec.rb`: the digest is stable across case and whitespace; the table never contains the address (a raw `SELECT` shows only hex); `record!` is idempotent.
 - `spec/mailers/suppression_interceptor_spec.rb`: a message to a suppressed address is not delivered (`ActionMailer::Base.deliveries` stays empty); others are.
 - `spec/requests/webhooks_ses_spec.rb`. Stub `Aws::SNS::MessageVerifier#authentic?`; real signature verification is exercised on staging.
@@ -2141,13 +2186,34 @@ private_class_method :reserve!
 # The lazy half of expiry (plan §6): the constraint predicate can't compare
 # expires_at to now(), so a dead hold keeps blocking until something flips
 # it. Before inserting, expire — FULLY (decision 6c) — any stale hold
-# overlapping the target span on this resource.
+# overlapping the target span on this resource. Public (not
+# private_class_method) because reschedule! calls it too.
 def self.release_stale_holds!(resource, from, to, now)
   stale = resource.reservations.held.where("expires_at <= ?", now)
                   .where("starts_at < ? AND ends_at > ?", to, from).pluck(:appointment_id)
   where(id: stale).order(:id).each { |appointment| appointment.expire!(now:) }
 end
-private_class_method :release_stale_holds!
+
+# Phase 1's reschedule!, plus the same lazy release as reserve!: the
+# Availability engine treats an expired hold as free, so its conflict
+# suggestions offer that slot, and the move must not then collide with the
+# dead hold. Each reservation releases over its own NEW span.
+def reschedule!(new_starts_at, now: Time.current)
+  raise InvalidTransition, "cannot reschedule a #{status} appointment" unless %w[booked arrived].include?(status)
+  delta = new_starts_at - starts_at
+  transaction(requires_new: true) do
+    reservations.each do |r|
+      self.class.release_stale_holds!(r.resource, r.starts_at + delta, r.ends_at + delta, now)
+    end
+    update!(starts_at: new_starts_at, ends_at: ends_at + delta)
+    Reservation.derive do
+      reservations.each { |r| r.update!(starts_at: r.starts_at + delta, ends_at: r.ends_at + delta) }
+    end
+  end
+rescue ActiveRecord::StatementInvalid => e
+  raise Conflict, "time conflicts with an existing booking" if self.class.conflict?(e)
+  raise
+end
 
 def hold_expired?(now) = reservations.any? { |r| r.held? && r.expires_at <= now }
 
@@ -2202,7 +2268,7 @@ end
 def cancellation_window = line_items.min_by(&:position).service.effective_cancellation_window_hours.hours
 ```
 
-`Staff::AppointmentsController` keeps calling `book!` unchanged. Staff bookings now also release stale holds, so reception is never blocked by a dead online hold. The staff `cancel` action works on a pending appointment (`pending → cancelled` is legal) and purges its typed details through `transition_to!`. `STATUS_PROGRESSIONS` still excludes `pending → booked`: only the guest's confirmation does that.
+`Staff::AppointmentsController` keeps calling `book!` and `reschedule!` unchanged. Staff bookings **and reschedules** now also release stale holds, so reception is never blocked by a dead online hold. *(Review fix, 2026-10-07: the first draft only covered `book!`, so a reschedule onto an expired-but-unswept hold conflicted, and the Step 4 suggestions offered the same slot again.)* The staff `cancel` action works on a pending appointment (`pending → cancelled` is legal) and purges its typed details through `transition_to!`. `STATUS_PROGRESSIONS` still excludes `pending → booked`: only the guest's confirmation does that.
 
 Until Step 8 styles them, make the calendar block and the appointment page **nil-safe** for an appointment without a patient: render "Awaiting patient confirmation" instead of the name. A pending appointment must never 500 a staff page.
 
@@ -2317,7 +2383,8 @@ Development has no Solid Queue supervisor; run `ExpirePendingBookingsJob.perform
   - a raw `SELECT first_name, email FROM booking_requests` shows ciphertext;
   - a live hold blocks `book!` (`Conflict`) and a second `book_online!` (`Conflict`);
   - after `travel` past expiry, a new `book_online!` on the same slot succeeds and the stale appointment is `expired`, its request purged (`details_purged_at` set, PHI columns nil, token digest kept), with a `booking.expired` audit row whose actor is `System`;
-  - staff `book!` over an expired hold also succeeds.
+  - staff `book!` over an expired hold also succeeds;
+  - staff `reschedule!` onto an expired hold also succeeds, and the stale appointment is `expired` and purged; onto a **live** hold it still raises `Conflict`.
 - `spec/models/online_booking_concurrency_spec.rb`: the Phase 1 Step 4 true-concurrency pattern (`use_transactional_tests = false`, a committed tenant of its own, one connection per thread, both tenant layers per thread, explicit cleanup in FK order). Two threads `book_online!` the same slot and exactly one gets the hold. Accept `Conflict` from either the exclusion or the deadlock path (§8.6 of the Phase 1 guide).
 - `spec/models/booking_confirmation_spec.rb`:
   - a valid token → `:confirmed`, the appointment booked, the reservation booked, a new **flagged** patient, and the audits `patient.created` + `booking.confirmed` with actor `BookingRequest`;
@@ -2524,7 +2591,13 @@ end
 class PatientMailer < ApplicationMailer
   def booking_confirmation(booking_request)
     @appointment = booking_request.appointment
-    @tenant      = @appointment.tenant
+    @tenant      = @appointment.tenant   # set first: tag_for_ses runs even when no mail is built
+    # A delayed job (queue backlog, deploy restart, SMTP retry) can find the
+    # booking already cancelled by staff, expired, or purged: then there is
+    # nothing to confirm and no address to send to. Returning before `mail`
+    # delivers nothing (verified on actionmailer 8.1.4).
+    return unless @appointment.pending? && !booking_request.details_purged? &&
+                  !@appointment.hold_expired?(Time.current)
     @location    = @appointment.location
     @practitioner_name = @appointment.practitioner.display_name
     @local_start = @appointment.starts_at.in_time_zone(@location.tz)
@@ -2544,7 +2617,7 @@ end
 
 The text and HTML parts show the clinic name, the location address, the date and time (e.g. `Tuesday, November 3, 2026 at 9:00 AM EST`, formatted from `@local_start`), the practitioner's name, "Confirm by <time> or the time is released", and the two links. `Tenant` gains `validates :name, format: { without: /[\r\n]/ }`: the name lands in a mail header.
 
-Add a **pilot notice** to the public layout, controlled by `config.x.pilot_notice` (`true` in production and staging): "Pilot service: please don't enter real health information." Production booking pages are for demo tenants and design partners until the managed-Postgres/KMS milestone (build order exclusions).
+Add a **pilot notice** to the public layout, controlled by `config.x.pilot_notice` (default `false` in `config/application.rb` per §2.2 item 8, because an unset key would read as truthy; `true` in production and staging): "Pilot service: please don't enter real health information." Production booking pages are for demo tenants and design partners until the managed-Postgres/KMS milestone (build order exclusions).
 
 ### 8.7 Landing pages — GET shows, POST acts
 
@@ -2598,6 +2671,7 @@ Mail scanners fetch every link (guide decision), so a GET never changes state.
   - both links' host is `clinic-a.lvh.me` (the first label is the tenant), never `app.`;
   - the confirm link resolves to `public/confirmations#show`;
   - issuing the email rotated the token digest;
+  - performing the delivery job for a booking that is no longer pending (staff-cancelled, expired and purged, or past `expires_at` before any sweep) delivers nothing, raises nothing, and leaves the token digest unchanged;
   - the SES tag carries the tenant.
 - `spec/requests/public_confirmations_spec.rb`:
   - GET on a live token changes nothing (still pending) and shows the service name;
@@ -2628,6 +2702,7 @@ Mail scanners fetch every link (guide decision), so a GET never changes state.
 - **Never build a link from `request.host` or `*_url` without explicit `Hosts.url_options`.** Mailers run in jobs, which have no request, and the default mailer host is `app.`.
 - **Never echo whether something matched**, in any response, flash, page, or email. The patient-facing outcome is identical whatever happened server-side.
 - **The confirmation token exists only inside the mail job.** Don't pass it through `deliver_later_for` arguments, a log line, or the database.
+- **Accepted edge case: a retried send replaces the link.** If SMTP times out *after* the server accepted the message, the job retries and issues a fresh token. The guest then has two emails, and only the newer link works; the older one shows "This link isn't valid". This is rare, and the guest has a working link either way, so it's accepted for the pilot. *(Review note, 2026-10-07.)*
 - `Time.iso8601` raises `ArgumentError` on garbage; it's rescued in `load_slot`. Don't use `Time.parse`, which guesses.
 - The honeypot field name must not be one browsers autofill (`website` is safe; avoid `email2`, `phone2`, `address`).
 - Public views still get no inline `style=` and no scripts; the CSP spec from Step 5 covers the new pages automatically, so keep it passing.
@@ -2716,7 +2791,7 @@ Development only, idempotent. Every varying choice is a pure function of the cal
 
 - [ ] CI green; the suite runs as the runtime role; system specs green in the dev container and CI
 - [ ] **Production runs as the runtime role:** `/up` gates on the database role, `current_user` is `openvisit_runtime` in production, and RLS returns 0 rows with no tenant set (evidence from production)
-- [ ] Owner credentials exist only for the entrypoint's migration step; `postgres` never enters an app container; staging's logins can't open production's databases
+- [ ] The serving process (Puma, with Solid Queue) never holds the owner credentials, and only the entrypoint's migration step uses them (`docker exec` sessions can read them: accepted, Step 1 gotchas); `postgres` never enters an app container; staging's logins can't open production's databases
 - [ ] Staging is live as its own Rails environment with its own credentials, databases and logins; the clinic-onboarding checklist has been used at least once (the staging tenants)
 - [ ] Sentry receives scrubbed events from both environments (scrubber spec green); uptime and certificate monitors cover every served host; alerts proven from production
 - [ ] Every new tenant-owned table goes through `add_tenant_scoping` with its isolation spec; the exemption list is still `%w[users]`; Active Storage is tenant-scoped with its generic routes off; one breakage drill re-verified this phase
@@ -2728,7 +2803,7 @@ Development only, idempotent. Every varying choice is a pure function of the cal
 - [ ] Patient email follows decision 8 (spec'd); links on the clinic origin; GET never acts
 - [ ] Enumeration-safe responses (spec'd + staging comparison); XSS spec over every tenant-controlled field
 - [ ] Deployed to staging and production; **one anonymous booking taken from slot to SES email to confirmed appointment on the production staff calendar**
-- [ ] Phase 3 entry notes recorded: "any available practitioner", a per-practitioner online-booking toggle, the KMS + managed-Postgres milestone before real PHI, and anything deferred during the steps
+- [ ] Phase 3 entry notes recorded: "any available practitioner", a per-practitioner online-booking toggle, the KMS + managed-Postgres milestone before real PHI, the "Before real clinics" list at the end of this guide, and anything deferred during the steps
 - [ ] No secrets in Git history (re-scan, including the new `.kamal/secrets*` files and `config/credentials/`)
 
 When every box is checked, Phase 2 is complete: a clinic has a public booking page whose every guarantee was real in production and proven bare before the public could use it.
@@ -2742,3 +2817,13 @@ The build order's exclusion list stands in full: reminders, SMS, CASL, intake fo
 - **A per-practitioner "show on the public page" toggle.** Plan §6 anticipates it. In Phase 2 a clinic controls exposure per service, and a practitioner with no working hours never appears publicly. Additive later.
 - **Staff confirming a pending booking on the patient's behalf** (a patient phones instead of clicking). Staff can cancel a pending booking and book it as a normal staff appointment. A one-click "confirm for patient" needs an identity-verification story first.
 - **Image variants for logos and multi-location public pages.** Both are UI and work later, not schema changes.
+
+### Before real clinics (deferred from the 2026-10-07 review)
+
+Real findings that don't matter while production holds only resettable demo data. Each needs doing before the first real clinic onboards, at the latest alongside the KMS + managed-Postgres milestone:
+
+- **`bin/provision_db_roles` accepts an empty password.** `\if :{?owner_pw}` only catches an unset variable, and `-e OWNER_PW='$VAR'` passes an empty string when the Mac variable is unset; an empty value passes the guard (verified against `postgres:17`). PostgreSQL stores `PASSWORD ''` as NULL, so a re-run would leave the live logins unable to authenticate. Fix: `${VAR:?}` in the documented commands, plus a non-empty/minimum-length check in the SQL.
+- **No recovery when the first admin's invitation email never arrives.** From Step 6, `tenants:bootstrap` no longer prints the link (SES sandbox, a typo, a suppressed address). Fix: an operator task such as `tenants:reinvite[subdomain,email]`, for invitation-pending admins only.
+- **The expiry sweeper runs a whole tenant in one transaction.** One failing `expire!` rolls back every expiry and purge for that tenant, every minute. Fix: rescue and report each appointment's failure (`Rails.error.report`) so the rest commit.
+- **The `/up` role check ignores TRUNCATE**, which row-level security doesn't govern. Fix: fail if the runtime login holds TRUNCATE on any public table.
+- **Tenant context is set up in four places** (`ApplicationController#with_tenant`, `TenantScopedJob`, `TenantBootstrap`, Step 6's `TenantContext`). Fix: introduce `TenantContext` in one place and delegate the others to it, under the existing isolation specs. This touches the isolation layer, so it's the developer's call.
