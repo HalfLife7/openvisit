@@ -4,6 +4,10 @@
 <h1><%= @current_tenant.name %> — staff</h1>
 <p>Signed in as <%= Current.user.email_address %> (<%= Current.user.role %>)</p>
 
+<% unless @setup.complete? %>
+  <p><strong><%= link_to "Finish setting up your clinic", setup_path %></strong></p>
+<% end %>
+
 <p>
   <%= link_to "Patients", patients_path %>
   · <%= link_to "Calendar", calendar_path %>
