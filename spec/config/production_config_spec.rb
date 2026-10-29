@@ -75,11 +75,13 @@ RSpec.describe "Production config" do
                         "OPENVISIT_OWNER_DB_PASSWORD" => "owner-secret" }
 
     def production_login(env)
-      # Every variable starts unset, so nothing leaks in from this process.
-      # DB_HOST is set on purpose: it turns on the dev runtime credentials in
-      # database.yml's default block, which production must never inherit.
+      # Every variable starts unset, so nothing leaks in from this process —
+      # including CI's DATABASE_URL, which Rails would merge over database.yml's
+      # credentials (production never sets it). DB_HOST is set on purpose: it
+      # turns on the dev runtime credentials in database.yml's default block,
+      # which production must never inherit.
       base = { "RAILS_ENV" => "production", "SECRET_KEY_BASE_DUMMY" => "1", "DB_HOST" => "db.invalid",
-               "OPENVISIT_DB_ROLE" => nil }
+               "DATABASE_URL" => nil, "OPENVISIT_DB_ROLE" => nil }
       base.merge!((runtime_env.keys + owner_env.keys).index_with(nil))
       out, err, status = Open3.capture3(base.merge(env), "bin/rails", "runner", LOGIN_PROBE, chdir: Rails.root.to_s)
       raise "production boot failed:\n#{err}" unless status.success?
