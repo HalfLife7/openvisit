@@ -121,7 +121,10 @@ module Staff
     private
 
     def set_location
-      @location = Location.first! # Phase 1: single-location UI, same as the calendar
+      @location = Location.order(:id).first # single-location UI, same as the calendar
+      # A new clinic (tenants:bootstrap) has none yet: guide it through setup
+      # instead of a 404 (Phase 2 Step 1).
+      redirect_to setup_path, alert: "Finish setting up your clinic first." unless @location
     end
 
     # Plain find: show renders any status (cancelled rows are history); the

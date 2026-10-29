@@ -41,6 +41,9 @@ Rails.application.routes.draw do
         end
       end
       get "calendar" => "calendar#show"
+      # First-run checklist (Phase 2 Step 1): where an unfinished clinic's
+      # calendar and booking form send staff.
+      resource :setup, only: :show, controller: "setup"
       root "dashboard#show", as: :staff_root
     end
   end
