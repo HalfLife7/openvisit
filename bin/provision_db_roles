@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Prints the idempotent SQL that provisions a DEPLOYED environment's
+# database logins and databases (Phase 2 Step 1, decisions 1 and 11).
+# It only prints — review it, then pipe it into psql as the postgres
+# superuser inside the droplet's database container:
+#
+#   bin/provision_db_roles production | ssh root@165.22.230.211 \
+#     "docker exec -i -e OWNER_PW='$OPENVISIT_OWNER_DB_PASSWORD' \
+#        -e RUNTIME_PW='$OPENVISIT_RUNTIME_DB_PASSWORD' \
+#        openvisit-db psql -U postgres -v ON_ERROR_STOP=1"
+#
+# Passwords never appear in the SQL: psql reads OWNER_PW / RUNTIME_PW via
+# \getenv. Safe to re-run at any time (it also re-applies grants).
+#
+# Per environment:
+#   owner   — owns the databases, runs migrations at container start.
+#             NOSUPERUSER, but BYPASSRLS so data migrations behave exactly
+#             like dev's superuser-run migrations.
+#   runtime — what the web server holds. NOBYPASSRLS, owns nothing: RLS binds it.
+# CONNECT is revoked from PUBLIC on every database, so one environment's
+# logins cannot open another environment's databases on the shared server.
+#
+# Dev and test use bin/setup_db_roles instead (superuser owner).
+set -euo pipefail
+
+case "${1:-}" in
+  production) prefix=openvisit_production; owner=openvisit_owner;         runtime=openvisit_runtime ;;
+  staging)    prefix=openvisit_staging;    owner=openvisit_staging_owner; runtime=openvisit_staging_runtime ;;
+  *) echo "Usage: bin/provision_db_roles production|staging" >&2; exit 1 ;;
+esac
+
+cat <<SQL
+\\getenv owner_pw OWNER_PW
+\\getenv runtime_pw RUNTIME_PW
+\\if :{?owner_pw}
+\\else
+DO 'BEGIN RAISE EXCEPTION ''OWNER_PW is not set''; END';
+\\endif
+\\if :{?runtime_pw}
+\\else
+DO 'BEGIN RAISE EXCEPTION ''RUNTIME_PW is not set''; END';
+\\endif
+
+SELECT 'CREATE ROLE ${owner} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${owner}')
+\\gexec
+ALTER ROLE ${owner} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS PASSWORD :'owner_pw';
+
+SELECT 'CREATE ROLE ${runtime} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${runtime}')
+\\gexec
+ALTER ROLE ${runtime} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'runtime_pw';
+SQL
+
+for db in "${prefix}" "${prefix}_cache" "${prefix}_queue" "${prefix}_cable"; do
+  cat <<SQL
+
+-- ${db}
+SELECT 'CREATE DATABASE ${db} OWNER ${owner}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${db}')
+\\gexec
+ALTER DATABASE ${db} OWNER TO ${owner};
+REVOKE ALL ON DATABASE ${db} FROM PUBLIC;
+GRANT CONNECT ON DATABASE ${db} TO ${runtime};
+\\connect ${db}
+ALTER SCHEMA public OWNER TO ${owner};
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO ${runtime};
+-- Objects created by earlier boots belong to postgres: hand them over.
+-- ALTER TABLE also moves the table's indexes and owned sequences.
+SELECT format('ALTER TABLE public.%I OWNER TO ${owner}', tablename)
+  FROM pg_tables WHERE schemaname = 'public' AND tableowner <> '${owner}'
+\\gexec
+SELECT format('ALTER SEQUENCE public.%I OWNER TO ${owner}', sequencename)
+  FROM pg_sequences WHERE schemaname = 'public' AND sequenceowner <> '${owner}'
+\\gexec
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${runtime};
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtime};
+-- FOR ROLE: this script runs as postgres, but future tables are created by
+-- the owner's migrations. Without FOR ROLE these defaults would never apply.
+ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${runtime};
+ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO ${runtime};
+-- audit_entries is append-only (Phase 0 guide 8.1). Also re-asserted at
+-- every boot by db:enforce_append_only, for databases created after this ran.
+SELECT 'REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_entries FROM ${runtime}'
+  WHERE to_regclass('public.audit_entries') IS NOT NULL
+\\gexec
+\\connect postgres
+SQL
+done
