@@ -7,6 +7,12 @@ require "open3"
 RSpec.describe "Production config" do
   PROBE = <<~RUBY
     require "json"
+    # This process has no database, so /up's login check (Phase 2 Step 1)
+    # would answer 503. These probes test the middleware (HSTS, no redirect
+    # on /up), so here alone the check reports a safe login. The check itself
+    # runs against the real test database in spec/requests/health_spec.rb and
+    # spec/models/database_role_check_spec.rb. (Developer decision, 2026-10-29.)
+    DatabaseRoleCheck.define_singleton_method(:problems) { |*| [] }
     app = Rails.application
     https = Rack::MockRequest.new(app).get("https://openvisit.ca/up")
     http  = Rack::MockRequest.new(app).get("http://openvisit.ca/up")
