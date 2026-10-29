@@ -45,9 +45,12 @@ Rails.application.routes.draw do
     end
   end
 
-  # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.
-  # Can be used by load balancers and uptime monitors to verify that the app is live.
-  get "up" => "rails/health#show", as: :rails_health_check
+  # /up returns 200 only if the app boots, reaches the database, and holds a
+  # login that RLS binds (Phase 2 Step 1); otherwise 503. kamal-proxy gates
+  # every deploy on it, and the uptime monitor watches it. The route name is
+  # kept from the Rails default; config.silence_healthcheck_path matches on
+  # the path.
+  get "up" => "health#show", as: :rails_health_check
 
   # Render dynamic PWA files from app/views/pwa/* (remember to link manifest in application.html.erb)
   # get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
