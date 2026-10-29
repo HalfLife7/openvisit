@@ -52,4 +52,50 @@ RSpec.describe "Production config" do
   it "builds mailer links on the production staff host" do
     expect(probe["mailer_url_options"]).to include("host" => "app.openvisit.ca", "protocol" => "https")
   end
+
+  # Which login production holds (Phase 2 Step 1, decision 1): the runtime
+  # role unless bin/docker-entrypoint's migration step asks for the owner.
+  # Only the configuration is read; nothing connects.
+  describe "database login" do
+    LOGIN_PROBE = <<~RUBY
+      require "json"
+      config = ActiveRecord::Base.configurations.configs_for(env_name: "production", name: "primary")
+      puts JSON.dump(config.configuration_hash.slice(:username, :password).transform_keys(&:to_s))
+    RUBY
+
+    def runtime_env = { "OPENVISIT_RUNTIME_DB_USER" => "openvisit_runtime",
+                        "OPENVISIT_RUNTIME_DB_PASSWORD" => "runtime-secret" }
+    def owner_env   = { "OPENVISIT_OWNER_DB_USER" => "openvisit_owner",
+                        "OPENVISIT_OWNER_DB_PASSWORD" => "owner-secret" }
+
+    def production_login(env)
+      # Every variable starts unset, so nothing leaks in from this process.
+      # DB_HOST is set on purpose: it turns on the dev runtime credentials in
+      # database.yml's default block, which production must never inherit.
+      base = { "RAILS_ENV" => "production", "SECRET_KEY_BASE_DUMMY" => "1", "DB_HOST" => "db.invalid",
+               "OPENVISIT_DB_ROLE" => nil }
+      base.merge!((runtime_env.keys + owner_env.keys).index_with(nil))
+      out, err, status = Open3.capture3(base.merge(env), "bin/rails", "runner", LOGIN_PROBE, chdir: Rails.root.to_s)
+      raise "production boot failed:\n#{err}" unless status.success?
+      JSON.parse(out.lines.last)
+    end
+
+    it "serves as the runtime login" do
+      expect(production_login(runtime_env.merge(owner_env)))
+        .to eq("username" => "openvisit_runtime", "password" => "runtime-secret")
+    end
+
+    it "migrates as the owner login when the entrypoint asks for it" do
+      expect(production_login(runtime_env.merge(owner_env, "OPENVISIT_DB_ROLE" => "owner")))
+        .to eq("username" => "openvisit_owner", "password" => "owner-secret")
+    end
+
+    # The entrypoint unsets the owner credentials before exec-ing the server:
+    # a process still asking for the owner then has no login at all, rather
+    # than falling back to the runtime one or the dev defaults.
+    it "fails closed when the owner is asked for but its credentials are gone" do
+      expect(production_login(runtime_env.merge("OPENVISIT_DB_ROLE" => "owner")))
+        .to eq("username" => nil, "password" => nil)
+    end
+  end
 end
