@@ -9,7 +9,11 @@ module DatabaseRoleCheck
              EXISTS (SELECT 1 FROM pg_tables
                       WHERE schemaname = 'public' AND tableowner = current_user) AS owns_tables,
              has_table_privilege('public.audit_entries', 'UPDATE')
-               OR has_table_privilege('public.audit_entries', 'DELETE') AS audit_mutable
+               OR has_table_privilege('public.audit_entries', 'DELETE') AS audit_mutable,
+             EXISTS (SELECT 1 FROM pg_tables t
+                      WHERE t.schemaname = 'public'
+                        AND has_table_privilege(format('%I.%I', t.schemaname, t.tablename), 'TRUNCATE')
+                    ) AS can_truncate
         FROM pg_roles r
        WHERE r.rolname = current_user
     SQL
@@ -19,6 +23,9 @@ module DatabaseRoleCheck
       problems << "bypasses RLS"  if row["rolbypassrls"]
       problems << "owns tables (FORCE RLS is the only thing binding an owner)" if row["owns_tables"]
       problems << "can modify audit_entries" if row["audit_mutable"]
+      # Any table, not just audit_entries: TRUNCATE ignores RLS, so one
+      # statement empties every tenant's rows at once.
+      problems << "can TRUNCATE tables (ignores RLS)" if row["can_truncate"]
     end
   end
 end

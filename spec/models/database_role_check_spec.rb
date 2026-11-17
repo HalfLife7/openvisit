@@ -11,7 +11,8 @@ RSpec.describe DatabaseRoleCheck do
 
   describe "each unsafe property" do
     def problems_for(**flags)
-      row = { "rolsuper" => false, "rolbypassrls" => false, "owns_tables" => false, "audit_mutable" => false }
+      row = { "rolsuper" => false, "rolbypassrls" => false, "owns_tables" => false, "audit_mutable" => false,
+              "can_truncate" => false }
       connection = instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter,
                                    select_one: row.merge(flags.transform_keys(&:to_s)))
       described_class.problems(connection)
@@ -33,8 +34,15 @@ RSpec.describe DatabaseRoleCheck do
       expect(problems_for(audit_mutable: true)).to eq([ "can modify audit_entries" ])
     end
 
+    # TRUNCATE is its own privilege, and it ignores RLS: on ANY table, one
+    # statement empties every tenant's rows (patients, the audit log, ...).
+    it "reports a login that can TRUNCATE a table" do
+      expect(problems_for(can_truncate: true)).to contain_exactly(a_string_starting_with("can TRUNCATE"))
+    end
+
     it "reports every problem at once" do
-      expect(problems_for(rolsuper: true, rolbypassrls: true, owns_tables: true, audit_mutable: true).size).to eq(4)
+      expect(problems_for(rolsuper: true, rolbypassrls: true, owns_tables: true, audit_mutable: true,
+                          can_truncate: true).size).to eq(5)
     end
   end
 end
