@@ -138,6 +138,14 @@ RSpec.describe "Staff user management", type: :request do
       expect(response).to have_http_status(422)
     end
 
+    # Sign-in looks a user up by email across clinics, so an address in use
+    # at another clinic must be refused here too, not only by tenants:bootstrap.
+    it "re-renders the form on an email already used at another clinic" do
+      as_tenant(clinic_b) { create(:user, email_address: "invitee@clinic-a.test") }
+      expect { invite }.not_to change { as_tenant(clinic_a) { User.count } }
+      expect(response).to have_http_status(422)
+    end
+
     it "rejects an unknown role without creating a user" do
       invite(role: "superuser")
       expect(response).to have_http_status(422)

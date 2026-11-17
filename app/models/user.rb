@@ -62,7 +62,11 @@ class User < ApplicationRecord
 
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   validates :email_address, presence: true
-  validates_uniqueness_to_tenant :email_address
+  # Unique across ALL tenants, not per tenant (Phase 2 Step 1 review): sign-in
+  # looks a user up by email across tenants. The validator queries unscoped,
+  # so acts_as_tenant's default scope does not narrow it; the unique index on
+  # users.email_address backs it up.
+  validates :email_address, uniqueness: true
 
   def active? = deactivated_at.nil?
 

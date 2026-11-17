@@ -11,9 +11,10 @@ module Staff
     def create
       # Pre-tenant lookup — login is what determines the tenant, so this is
       # a sanctioned without_tenant site (users is un-RLS'd by design).
-      # NOTE: email is unique per tenant, not globally; authenticate_by finds
-      # one candidate. Same-person-at-two-clinics lands with the in-app
-      # clinic switcher (plan §4) — not a Phase 0 concern.
+      # Email is unique across tenants (unique index on users.email_address),
+      # so authenticate_by has exactly one candidate. Same-person-at-two-
+      # clinics, when the clinic switcher (plan §4) lands, needs a membership
+      # model, not a second users row.
       user = ActsAsTenant.without_tenant do
         User.authenticate_by(params.permit(:email_address, :password))
       end

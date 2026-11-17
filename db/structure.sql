@@ -1003,17 +1003,17 @@ CREATE UNIQUE INDEX index_totp_credentials_on_user_id ON public.totp_credentials
 
 
 --
+-- Name: index_users_on_email_address; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_users_on_email_address ON public.users USING btree (email_address);
+
+
+--
 -- Name: index_users_on_tenant_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX index_users_on_tenant_id ON public.users USING btree (tenant_id);
-
-
---
--- Name: index_users_on_tenant_id_and_email_address; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_users_on_tenant_id_and_email_address ON public.users USING btree (tenant_id, email_address);
 
 
 --
@@ -1366,6 +1366,7 @@ ALTER TABLE public.totp_credentials ENABLE ROW LEVEL SECURITY;
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261115120000'),
 ('20260712160200'),
 ('20260712160100'),
 ('20260712160000'),
