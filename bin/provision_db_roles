@@ -4,7 +4,7 @@
 # It only prints — review it, then pipe it into psql as the postgres
 # superuser inside the droplet's database container:
 #
-#   bin/provision_db_roles production | ssh root@165.22.230.211 \
+#   bin/provision_db_roles production | ssh root@$OPENVISIT_PROD_HOST \
 #     "docker exec -i -e OWNER_PW='$OPENVISIT_OWNER_DB_PASSWORD' \
 #        -e RUNTIME_PW='$OPENVISIT_RUNTIME_DB_PASSWORD' \
 #        openvisit-db psql -U postgres -v ON_ERROR_STOP=1"
