@@ -437,9 +437,9 @@ end
 ```ruby
 namespace :tenants do
   # Usage (names cannot contain commas — rake argument syntax):
-  #   bin/rails 'tenants:bootstrap[clinic-c,Clinic C,owner@clinic-c.ca]'
+  #   bin/rails 'tenants:bootstrap[clinic-c,Clinic C,owner@example.com]'
   # Production:
-  #   bin/kamal app exec "bin/rails 'tenants:bootstrap[clinic-c,Clinic C,owner@clinic-c.ca]'"
+  #   bin/kamal app exec "bin/rails 'tenants:bootstrap[clinic-c,Clinic C,owner@example.com]'"
   desc "Create a tenant and its first admin; prints the one-time invitation link"
   task :bootstrap, %i[subdomain name admin_email] => :environment do |_task, args|
     result = TenantBootstrap.call(subdomain: args[:subdomain], name: args[:name],
