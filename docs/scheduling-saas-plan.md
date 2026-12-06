@@ -360,7 +360,7 @@ Client/appointment/billing reports, custom filters, exports, reviews & ratings, 
 
 ## 8. A standing caution on AI-assisted velocity
 
-Most of this app is exactly where AI assistance shines, and the 20x plan will genuinely accelerate it. But the security-critical core — **tenant isolation, RLS policies, encryption, audit logging** — is precisely the code where a subtle generated bug doesn't throw an error, it silently leaks one clinic's patient data into another's.
+Most of this app is exactly where AI assistance shines, and AI tooling will genuinely accelerate it. But the security-critical core — **tenant isolation, RLS policies, encryption, audit logging** — is precisely the code where a subtle generated bug doesn't throw an error, it silently leaks one clinic's patient data into another's.
 
 Own that core personally:
 - Understand every line of the isolation and encryption layers.
