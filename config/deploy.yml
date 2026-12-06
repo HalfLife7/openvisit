@@ -5,10 +5,14 @@ service: openvisit
 # Must be lowercase (Docker requirement), even though the GitHub username is HalfLife7.
 image: halflife7/openvisit
 
-# Deploy to these servers.
+# Deploy to these servers. The droplet's address is not committed: set
+# OPENVISIT_PROD_HOST in the shell that runs kamal (e.g. in ~/.zshrc next to
+# the other OPENVISIT_* deploy variables). Every kamal command reads this
+# file, so a missing variable stops kamal before it connects anywhere.
+<% prod_host = ENV.fetch("OPENVISIT_PROD_HOST") { raise "Set OPENVISIT_PROD_HOST to the production droplet's IP address or hostname" } %>
 servers:
   web:
-    - 165.22.230.211
+    - <%= prod_host %>
   # job:
   #   hosts:
   #     - 192.168.0.1
@@ -113,7 +117,7 @@ builder:
 accessories:
   db:
     image: postgres:17
-    host: 165.22.230.211
+    host: <%= prod_host %>
     port: "127.0.0.1:5432:5432"
     env:
       secret:

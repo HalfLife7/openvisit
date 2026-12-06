@@ -116,7 +116,7 @@ Dev and test keep `bin/setup_db_roles` unchanged: superuser as owner, `openvisit
 # It only prints — review it, then pipe it into psql as the postgres
 # superuser inside the droplet's database container:
 #
-#   bin/provision_db_roles production | ssh root@165.22.230.211 \
+#   bin/provision_db_roles production | ssh root@$OPENVISIT_PROD_HOST \
 #     "docker exec -i -e OWNER_PW='$OPENVISIT_OWNER_DB_PASSWORD' \
 #        -e RUNTIME_PW='$OPENVISIT_RUNTIME_DB_PASSWORD' \
 #        openvisit-db psql -U postgres -v ON_ERROR_STOP=1"
@@ -437,9 +437,9 @@ end
 ```ruby
 namespace :tenants do
   # Usage (names cannot contain commas — rake argument syntax):
-  #   bin/rails 'tenants:bootstrap[clinic-c,Clinic C,owner@clinic-c.ca]'
+  #   bin/rails 'tenants:bootstrap[clinic-c,Clinic C,owner@example.com]'
   # Production:
-  #   bin/kamal app exec "bin/rails 'tenants:bootstrap[clinic-c,Clinic C,owner@clinic-c.ca]'"
+  #   bin/kamal app exec "bin/rails 'tenants:bootstrap[clinic-c,Clinic C,owner@example.com]'"
   desc "Create a tenant and its first admin; prints the one-time invitation link"
   task :bootstrap, %i[subdomain name admin_email] => :environment do |_task, args|
     result = TenantBootstrap.call(subdomain: args[:subdomain], name: args[:name],
@@ -475,9 +475,9 @@ Order matters. Provisioning first is safe for the running version: it still conn
 2. Review the SQL, then provision:
    ```bash
    bin/provision_db_roles production | less
-   bin/provision_db_roles production | ssh root@165.22.230.211 "docker exec -i -e OWNER_PW='$OPENVISIT_OWNER_DB_PASSWORD' -e RUNTIME_PW='$OPENVISIT_RUNTIME_DB_PASSWORD' openvisit-db psql -U postgres -v ON_ERROR_STOP=1"
+   bin/provision_db_roles production | ssh root@$OPENVISIT_PROD_HOST "docker exec -i -e OWNER_PW='$OPENVISIT_OWNER_DB_PASSWORD' -e RUNTIME_PW='$OPENVISIT_RUNTIME_DB_PASSWORD' openvisit-db psql -U postgres -v ON_ERROR_STOP=1"
    ```
-3. Check: `ssh root@165.22.230.211 "docker exec openvisit-db psql -U postgres -c '\du' -c '\l'"`. Expect `openvisit_owner` with Bypass RLS, `openvisit_runtime` with no attributes, and the four `openvisit_production*` databases owned by `openvisit_owner` with no `=Tc/` (PUBLIC) entry in their access privileges.
+3. Check: `ssh root@$OPENVISIT_PROD_HOST "docker exec openvisit-db psql -U postgres -c '\du' -c '\l'"`. Expect `openvisit_owner` with Bypass RLS, `openvisit_runtime` with no attributes, and the four `openvisit_production*` databases owned by `openvisit_owner` with no `=Tc/` (PUBLIC) entry in their access privileges.
 4. Merge the PR, then deploy from the Mac: `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 bin/kamal deploy`.
 5. Verify:
    - `curl -s https://openvisit.ca/up` → `ok`
@@ -661,8 +661,8 @@ All three files contain only references, never values. Check before committing.
 
 ### 2.6 Bring staging up (developer-run)
 
-1. **DNS:** `dig +short app.staging.openvisit.ca clinic-a.staging.openvisit.ca` must print the droplet IP. A `*.openvisit.ca` wildcard record also answers multi-label names as long as no `staging.openvisit.ca` record exists (DNS wildcards, unlike TLS wildcards, aren't limited to one label). If they don't resolve, add `*.staging.openvisit.ca A 165.22.230.211`.
-2. Passwords for the two staging logins → password manager → `~/.zshrc` (`OPENVISIT_STAGING_OWNER_DB_PASSWORD`, `OPENVISIT_STAGING_RUNTIME_DB_PASSWORD`). Provision: `bin/provision_db_roles staging | ssh root@165.22.230.211 "docker exec -i -e OWNER_PW='$OPENVISIT_STAGING_OWNER_DB_PASSWORD' -e RUNTIME_PW='$OPENVISIT_STAGING_RUNTIME_DB_PASSWORD' openvisit-db psql -U postgres -v ON_ERROR_STOP=1"`.
+1. **DNS:** `dig +short app.staging.openvisit.ca clinic-a.staging.openvisit.ca` must print the droplet IP. A `*.openvisit.ca` wildcard record also answers multi-label names as long as no `staging.openvisit.ca` record exists (DNS wildcards, unlike TLS wildcards, aren't limited to one label). If they don't resolve, add `*.staging.openvisit.ca A $OPENVISIT_PROD_HOST`.
+2. Passwords for the two staging logins → password manager → `~/.zshrc` (`OPENVISIT_STAGING_OWNER_DB_PASSWORD`, `OPENVISIT_STAGING_RUNTIME_DB_PASSWORD`). Provision: `bin/provision_db_roles staging | ssh root@$OPENVISIT_PROD_HOST "docker exec -i -e OWNER_PW='$OPENVISIT_STAGING_OWNER_DB_PASSWORD' -e RUNTIME_PW='$OPENVISIT_STAGING_RUNTIME_DB_PASSWORD' openvisit-db psql -U postgres -v ON_ERROR_STOP=1"`.
 3. `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 bin/kamal deploy -d staging`. The first boot's `db:prepare` finds empty databases, loads `structure.sql` and the Solid schemas as the staging owner, and loads (now empty, Step 1) seeds.
 4. Bootstrap the two staging tenants (distinct admin emails, e.g. plus-addresses):
    `bin/kamal app exec -d staging "bin/rails 'tenants:bootstrap[clinic-a,Clinic A (Staging),<you>+staging-a@gmail.com]'"`, and the same for `clinic-b`.
