@@ -5,13 +5,18 @@ module Staff
   # Open to all staff roles, like every booking surface.
   class CalendarController < BaseController
     def show
-      @location = Location.first! # Phase 1: single-location UI; a location param arrives with multi-location UX
+      @location = Location.order(:id).first # single-location UI; a location param arrives with multi-location UX
       # calendar_roster = bookable OR deactivated-but-encumbered (guide 8.7):
       # future appointments are kept on deactivation, so an ex-practitioner
       # stays reachable here until their work list is resolved. Booking
       # surfaces stay strictly User.bookable.
       @practitioners = User.calendar_roster.order(:id)
-      @practitioner  = @practitioners.find(params[:practitioner_id] || @practitioners.first!.id)
+      # A new clinic (tenants:bootstrap) has neither yet: guide it through
+      # setup instead of a 404 (Phase 2 Step 1).
+      if @location.nil? || @practitioners.none?
+        return redirect_to setup_path, alert: "Finish setting up your clinic first."
+      end
+      @practitioner  = @practitioners.find(params[:practitioner_id] || @practitioners.first.id)
       # A rostered column may be non-bookable (encumbered ex-practitioner, or
       # removed from booking). Its slots must not link to the booking form,
       # whose select is strictly User.bookable and could not honour them.

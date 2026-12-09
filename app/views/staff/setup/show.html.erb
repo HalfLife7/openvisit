@@ -1,0 +1,21 @@
+<%= tag.div(flash[:alert], style: "color:red") if flash[:alert] %>
+<%= tag.div(flash[:notice], style: "color:green") if flash[:notice] %>
+
+<h1>Set up <%= @current_tenant.name %></h1>
+
+<% if @setup.complete? %>
+  <p>Your clinic is set up.</p>
+<% elsif Current.user.admin? %>
+  <p>A few things are needed before staff can book appointments.</p>
+<% else %>
+  <p>Ask your clinic's admin to finish setting up.</p>
+<% end %>
+
+<% paths = { location: new_location_path, practitioner: users_path, service: new_service_path } %>
+<ul id="setup_checklist">
+  <% @setup.items.each do |item| %>
+    <li><%= link_to_if Current.user.admin?, item.label, paths.fetch(item.key) %>: <%= item.done ? "done" : "to do" %></li>
+  <% end %>
+</ul>
+
+<p><%= link_to "Back to dashboard", staff_root_path %></p>

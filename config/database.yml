@@ -97,17 +97,32 @@ production:
   primary: &primary_production
     <<: *default
     database: openvisit_production
-    username: postgres
-    password: <%= ENV["POSTGRES_PASSWORD"] %>
+    # Which login this process holds (Phase 2 Step 1, decision 1). The web
+    # server never sets OPENVISIT_DB_ROLE, so it runs as the runtime role,
+    # under RLS. bin/docker-entrypoint sets it to "owner" for the migration
+    # step only, then unsets the owner credentials before exec-ing the
+    # server: a server started with OPENVISIT_DB_ROLE=owner finds no
+    # credentials and fails closed.
+    <% db_role = ENV["OPENVISIT_DB_ROLE"] == "owner" ? "OWNER" : "RUNTIME" %>
+    username: <%= ENV["OPENVISIT_#{db_role}_DB_USER"] %>
+    password: <%= ENV["OPENVISIT_#{db_role}_DB_PASSWORD"] %>
+  # The Solid gems ship their schemas as db/{cache,queue,cable}_schema.rb.
+  # config/application.rb's :sql format is for the primary database (RLS),
+  # but it applies to every database: without schema_format: ruby here,
+  # db:prepare on a fresh database looks for db/cache_structure.sql etc.,
+  # finds nothing, and loads no tables at all.
   cache:
     <<: *primary_production
     database: openvisit_production_cache
     migrations_paths: db/cache_migrate
+    schema_format: ruby
   queue:
     <<: *primary_production
     database: openvisit_production_queue
     migrations_paths: db/queue_migrate
+    schema_format: ruby
   cable:
     <<: *primary_production
     database: openvisit_production_cable
     migrations_paths: db/cable_migrate
+    schema_format: ruby

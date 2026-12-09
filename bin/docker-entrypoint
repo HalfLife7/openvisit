@@ -1,8 +1,17 @@
 #!/bin/bash -e
 
-# If running the rails server then create or migrate existing database
+# Running the server: create/migrate the databases first — as the OWNER
+# login (Phase 2 Step 1, decision 1). DDL needs it; the web server must
+# never hold it. db:enforce_append_only re-asserts the audit_entries REVOKE
+# for databases whose tables were created after provisioning.
 if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
-  ./bin/rails db:prepare
+  OPENVISIT_DB_ROLE=owner ./bin/rails db:prepare db:enforce_append_only
 fi
+
+# Drop the owner credentials before anything else runs: Puma (with Solid
+# Queue inside it) and every `kamal app exec` run without --reuse hold only
+# the runtime login. `docker exec` sessions (the --reuse aliases: console,
+# shell, dbc) skip this script and can read them; accepted (Step 1 gotchas).
+unset OPENVISIT_OWNER_DB_USER OPENVISIT_OWNER_DB_PASSWORD
 
 exec "${@}"
