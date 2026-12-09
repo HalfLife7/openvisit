@@ -28,10 +28,13 @@ guide, **stop and report the conflict — do not improvise.**
     - `step/N-short-slug` — guide step work (e.g. `step/8-audit-encryption`)
     - `feature/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`,
       `spike/<slug>` — everything outside a numbered step
-  - **Never commit or push directly to `main`.** GitHub can't enforce this
-    on the current plan, so a committed pre-push hook does
+  - **Never commit or push directly to `main`.** A GitHub ruleset on `main`
+    enforces this: changes land only through a PR whose five CI checks
+    (`test`, `system-test`, `lint`, `scan_ruby`, `scan_js`) pass, and
+    force pushes and deletion are blocked. The committed pre-push hook
     (`bin/git-hooks/pre-push`, activated by `bin/setup` via
-    `git config core.hooksPath bin/git-hooks`).
+    `git config core.hooksPath bin/git-hooks`) stays as a local early
+    warning.
   - Push the branch and open a PR early (draft is fine) so CI runs while the
     step is in progress. Title: `Phase 0 Step N — <step name>`. Body: what
     the step delivers, decisions/deviations made, and the "Done when" gate
